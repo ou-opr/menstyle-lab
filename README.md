@@ -97,7 +97,7 @@ npm run hooks:uninstall   # 卸载
 > （副作用导入，保证初始化顺序），Vite 见到静态 import 就注入 `modulepreload`——
 > **首屏一下多了 192KB（gzip）395KB vs 203KB**，而 three 只在滚到 3D 试衣间时才需要。
 > 首屏体积是每个访客每次都要付的钱，缓存收益只影响回访——这笔账算反了。
-> 现在只拆 `react-vendor`，three 全留在懒加载 chunk 里：**首屏 2 个 js / 204KB**，
+> 现在只拆 `react-vendor`，three 全留在懒加载 chunk 里：**首屏 2 个 js / 196KB**，
 > 进 3D 才拉 Mannequin 271KB。
 
 **实测对照**（preview 构建，`performance.getEntriesByType('resource')`）：
@@ -105,7 +105,7 @@ npm run hooks:uninstall   # 卸载
 | 方案 | 首屏 JS | 进 3D 后额外 |
 |---|---|---|
 | 拆 three-core / fiber / drei | 5 个文件 / **395KB**（含 three-core 173KB） | 0（已预载） |
-| 只拆 react-vendor（当前） | 2 个文件 / **204KB** | 271KB（Mannequin） |
+| 只拆 react-vendor（当前） | 2 个文件 / **196KB** | 271KB（Mannequin） |
 
 ## 覆盖率的两条线（各管一半，别只看一个数）
 
@@ -167,7 +167,7 @@ npm run hooks:uninstall   # 卸载
 - 16 条穿搭法则 / 59 件可试穿单品 / 19 套一键造型
 - 平台分布：哔哩哔哩 69 / YouTube 36 / 小红书 30 / 抖音 20 / 知乎 9 / 其他平台 7 / Reddit 5 / 少数派 4 / 豆瓣 4 / 虎扑 3
 - 链接状态：已验证 146 / 访问受限 41
-- 最近链接实测：2026-10-18（仅 187 条有实测记录）；本段生成日期：2026-10-18
+- 最近链接实测：2026-11-03（仅 187 条有实测记录）；本段生成日期：2026-11-03
 
 > 本段、页面统计与 `research/SUMMARY.md` 均直接读取源码数据生成，请运行 `npm run docs` 更新。
 <!-- AUTO_STATS_END -->

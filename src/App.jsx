@@ -9,7 +9,7 @@ import { ProfileRecommender, DEFAULT_PROFILE } from './components/ProfileRecomme
 import ScoreCard from './components/ScoreCard'
 import { ShareBar } from './components/ShareBar'
 import { OutfitCollage } from './components/OutfitCollage'
-import { ColorLab } from './components/ColorLab'
+import { LazyColorLab } from './components/LazyColorLab'
 import { ThemeToggle } from './components/ThemeToggle'
 import { ChapterRail } from './components/ChapterRail'
 import { CountUp } from './components/CountUp'
@@ -543,7 +543,7 @@ export default function App() {
             <span className="desc">上传一张照片 · 提取主色并诊断配色 · 从目录里生成同色系造型直接试穿</span>
           </div>
           <div data-reveal style={{ '--reveal-i': 1 }}>
-            <ColorLab outfit={outfit} onTry={tryRecommendedLook} />
+            <LazyColorLab outfit={outfit} onTry={tryRecommendedLook} />
           </div>
         </section>
 

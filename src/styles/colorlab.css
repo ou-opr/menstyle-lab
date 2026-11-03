@@ -712,3 +712,6 @@
 
   .cl-spinner { animation-duration: 2.4s; }
 }
+
+/* 懒挂载占位（LazyColorLab）：接近无照片时的真实高度，chunk 加载期间区域不塌陷。 */
+.colorlab-placeholder { min-height: 420px; }

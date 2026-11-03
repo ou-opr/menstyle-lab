@@ -1,18 +1,18 @@
 # 维护手册 · MAINTENANCE
 
-> **基线：v1.3.0（2026-10-25）**。仓库历史从 v1.0.0 提交起算，之前的开发期迭代已按发布需要重置。
+> **基线：v1.4.0（2026-11-04）**。仓库历史从 v1.0.0 提交起算，之前的开发期迭代已按发布需要重置。
 > 本文档说明「日常改什么、跑什么门禁、怎么发版、什么需要定期看」。
 
 ## 一、基线数字
 
-| 项 | v1.3.0 |
+| 项 | v1.4.0 |
 |---|---|
 | 提交 | 1 个（`型格 STYLE LAB 1.0.0`）+ 后续维护提交 |
 | 跟踪文件 | 187 |
 | `.git` | 4.0 MB |
 | 依赖 | React 19.3 · Three 0.186 · fiber 9 · drei 10 · Vite 7.3 · Playwright 1.64 |
 | 门禁 | `npm test` 20 步 + E2E 冒烟层（9 条 × desktop / mobile） |
-| 首屏 JS | 204 KB（预算断言守住，超了直接失败；懒加载 3D chunk 另计 271 KB） |
+| 首屏 JS | 196 KB（预算断言守住，超了直接失败；懒加载 3D chunk 另计 271 KB） |
 | UI 层行覆盖率 | 71.99% |
 | 线上 | https://ou-opr.github.io/menstyle-lab/ |
 
@@ -80,12 +80,25 @@ gh release create v1.3.0 --title "1.3.0" --notes-file notes.md --verify-tag
 - **~~安全漏洞剩 2 个~~ 已在 v1.1.0 修复**：原来是 `esbuild <= 0.24.2` 的开发服务器漏洞
   （1 moderate + 1 high，经 vite 5.4 传递引入，只影响本地 dev server、不影响产物与线上站点）。
   v1.1.0 升级 vite 5.4 → 7.3（esbuild 0.28）后 `npm audit` 清零。
-- **~~依赖落后一个大版本~~ 已在 v1.1.0 + v1.2.0 完成**：vite 生态（vite 7 / plugin-react 5 /
+- **依赖落后一个大版本** → **已在 v1.1.0 + v1.2.0 完成**：vite 生态（vite 7 / plugin-react 5 /
   esbuild 0.28 / singlefile）在 v1.1.0，React 19 + fiber 9 + drei 10 + three 0.186 在 v1.2.0
-  （`src/` 零改动兼容）。剩余候选：vite 8（plugin-react 5 已声明支持；其 React 插件 6 才需要
-  rolldown 生态，届时单独评估）。
-- **懒加载 3D chunk 变大（271KB gzip）**：drei 10 的依赖面比 9 大，已如实记录在 CHANGELOG。
-  它不进首屏预算；若未来想压回去，可评估从 drei 换成手写 OrbitControls 包装（有真实需求再做）。
+  （`src/` 零改动兼容）。
+- **vite 8 评估结论（2026-11-04，暂不升）**：vite 8 是 rolldown 内核（`rolldown 1.0.0-rc.x`
+  尚在 RC）+ lightningcss + oxc，构建/chunking 语义与 rollup 有实质差异——本项目首屏预算的
+  核心约束（three 不能成为独立 chunk，否则副作用导入会触发 modulepreload 混入首屏，
+  见 `check-bundle.mjs` 头注释）正建立在 rollup 行为上，迁到 RC 内核要重新验证整套假设。
+  plugin-react 5 声明支持 vite ^8，升级路径本身是通的。**收益只有构建提速，结论：等
+  rolldown 1.0 正式版发布后再单独评估**，当前 vite 7.3 无任何阻塞（audit 0）。
+- **~~懒加载 3D chunk 271KB 是 drei 依赖面所致~~ → 归因已更正（2026-11-04 实测）**：
+  把 drei 的三个在用组件（OrbitControls / ContactShadows / RoundedBox）全部本地化后重建，
+  Mannequin chunk **一字节没变**（270.90 → 270.88KB gzip）。真凶是 **three 0.169 → 0.186
+  本体变大**，drei 的贡献早被 tree-shaking 摇干净。本地化实验已整体回滚（零收益换三个
+  自维护组件，不值）；「手写替代 drei」这条路线就此实测排除，别再试。
+- **控制台两条存量警告（v1.3.0 起就存在，preview 产物对照确认）**：
+  1. `THREE.Clock: This module has been deprecated`——fiber 9.8.2 内部 `new THREE.Clock()`，
+     而 three r183 弃用了 Clock。上游问题，等 fiber 新版修复，无功能影响；
+  2. `THREE.WebGLProgram ... warning X4122`——GPU 驱动（ANGLE）的着色器精度 info log，
+     硬件相关噪声，非代码缺陷。
 - **`reports/` 入库**（23 个文件 / 约 2MB）：是评审对比图，作为证据保留。
 - **`node_modules` / `dist` / `coverage-e2e` 不入库**：`coverage-e2e` 在磁盘上可达 262MB，可随时删（每次 E2E 重建）。
 - **备份**：`D:\穿搭\_backup\menstyle-lab-history-*.bundle`（4.3MB）是重置前的完整历史。
