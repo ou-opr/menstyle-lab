@@ -16,6 +16,7 @@ import {
   allEntries,
   createCalendar,
   daysBetween,
+  decodeCalendar,
   entriesInMonth,
   entriesOnDate,
   idleItems,
@@ -213,6 +214,12 @@ check('readCalendar：storage 损坏 JSON 时按空日历启动并告警', () =>
   const r = readCalendar(fakeStorage({ [CALENDAR_KEY]: '{{{not json' }))
   assert.equal(r.state.entries.length, 0)
   assert.equal(r.warnings.length, 1)
+})
+check('日历接收备份对象与存储字符串，内容一致，损坏字符串有明确提示', () => {
+  const state = build([{ date: '2026-03-01', outfit: OUTFIT, note: '保留记录' }])
+  assert.deepEqual(decodeCalendar(JSON.stringify(state)), decodeCalendar(state))
+  assert.equal(decodeCalendar(JSON.stringify(state)).state.entries[0].note, '保留记录')
+  assert.ok(decodeCalendar('{').error instanceof SyntaxError)
 })
 check('readCalendar：key 缺失时 missing=true 且无警告', () => {
   const r = readCalendar(fakeStorage())

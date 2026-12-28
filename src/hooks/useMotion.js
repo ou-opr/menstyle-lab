@@ -70,32 +70,57 @@ export function useScrollReveal() {
   }, [])
 }
 
-/** 把页面滚动进度写到元素的 CSS 变量上，并按滚动距离切换紧凑态；不触发 React 重渲染。 */
-export function useNavScroll(ref) {
+// 顶栏与侧轨沿用同一条阅读线。按实际导航高度设置锚点避让，兼容换行和触屏。
+export function useNavScroll(ref, items) {
+  const [active, setActive] = useState(items[0].id)
   useEffect(() => {
     const nav = ref.current
-    if (!nav) return undefined
-
+    const doc = document.documentElement
+    const sections = items.map(({ id }) => document.getElementById(id)).filter(Boolean)
     let raf = 0
+    let offset = 0
+    let last = ''
     const update = () => {
       raf = 0
-      const doc = document.documentElement
       const max = doc.scrollHeight - window.innerHeight
       const progress = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0
+      // 章节按文档顺序排列。取越过阅读线的最后一节，页尾即使不足一屏也选最后一节。
+      let low = 0
+      let high = sections.length
+      while (low < high) {
+        const mid = (low + high) >> 1
+        if (sections[mid].getBoundingClientRect().top <= offset + 2) low = mid + 1
+        else high = mid
+      }
+      const current = max > 0 && window.scrollY >= max - 2 ? sections.at(-1) : sections[Math.max(0, low - 1)]
+      if (current && last !== current.id) {
+        last = current.id
+        setActive(last)
+      }
       nav.style.setProperty('--scroll-progress', progress.toFixed(4))
       nav.classList.toggle('is-compact', window.scrollY > 24)
     }
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(update) }
-
-    update()
+    const measure = () => {
+      doc.style.setProperty('--nav-h', nav.offsetHeight + 'px')
+      offset = parseFloat(getComputedStyle(doc).scrollPaddingTop) || nav.offsetHeight
+      onScroll()
+    }
+    const resize = new ResizeObserver(measure)
+    resize.observe(nav)
+    resize.observe(document.body)
+    measure()
     window.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('resize', onScroll)
+    window.addEventListener('resize', measure)
     return () => {
       window.removeEventListener('scroll', onScroll)
-      window.removeEventListener('resize', onScroll)
+      window.removeEventListener('resize', measure)
+      resize.disconnect()
+      doc.style.removeProperty('--nav-h')
       if (raf) cancelAnimationFrame(raf)
     }
-  }, [ref])
+  }, [ref, items])
+  return active
 }
 
 /**

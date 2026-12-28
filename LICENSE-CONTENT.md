@@ -20,6 +20,9 @@
 
 | 资源 | 许可 | 说明 |
 |---|---|---|
+| 真人穿搭照片（`src/assets/looks/`） | [Pexels License](https://www.pexels.com/license/) | [19 张照片及摄影师](reports/ATELIER-2026-12-28.md#照片来源)。各图仅作为搭配示例，模特或摄影师未为本项目背书 |
+| 衣物识别训练数据 | [Fashion-MNIST](https://github.com/zalandoresearch/fashion-mnist) · MIT | 数据集版权归 Zalando SE。项目分发本地训练的权重，许可见 [Fashion-MNIST-LICENSE.txt](src/assets/Fashion-MNIST-LICENSE.txt) 和页脚 |
+| Microsoft WebView2 SDK | [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) 许可 | Windows 程序内嵌 SDK 的 LICENSE 和 NOTICE 文件，首次启动后可在本机运行组件目录查看 |
 | 面料 PBR 贴图（`src/assets/textures/pbr/**`） | **CC0 1.0**（Poly Haven） | 公共领域，无需署名；逐项来源见 `src/assets/textures/pbr/SOURCES.json` |
 | Noto Serif SC 子集字体（`src/assets/fonts/*.woff2`） | **SIL OFL 1.1** | 由 Google Noto 原始字体**子集化修改**而来；全文随字体分发于 `src/assets/fonts/OFL.txt` |
 | 视频与博主内容（`research/`、资源库外链） | 归各平台创作者 | 本项目**只做链接整理与官方播放器嵌入**，不下载、不转存 |

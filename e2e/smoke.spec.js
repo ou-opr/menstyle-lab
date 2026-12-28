@@ -1,7 +1,8 @@
 // E2E 冒烟：主流程关键路径（打开 / 换装 / 记日历 / 备份 / 导出 / 移动端 / 收藏 / 色彩实验室）。
 //
 // 每条用例的立场：只要它失败，就说明**用户主流程断了**；不测视觉细节。
-// 用例之间会清空 localStorage，所以必须顺序执行（playwright.config.js 已设 workers: 1）。
+// 每个用例使用独立的浏览器上下文。双标签测试仅在用例内共享数据。
+import { readFile } from 'node:fs/promises'
 import { test as base, expect } from '@playwright/test'
 import { coverageEnabled, startCoverage, stopAndAppend } from './coverage-fixture.js'
 
@@ -25,17 +26,8 @@ const STORAGE_KEYS = [
   'stylelab:calendar:v1',
 ]
 
-/** 每个用例从「干净的第一天」开始，并把默认主题固定为亮色（深色下部分选择器不变）。 */
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
-  await page.evaluate((keys) => {
-    for (const k of keys) window.localStorage.removeItem(k)
-    // 顺带清掉损坏数据备份，避免跨用例累积。
-    for (const k of Object.keys(window.localStorage)) {
-      if (k.includes(':corrupt:')) window.localStorage.removeItem(k)
-    }
-  }, STORAGE_KEYS)
-  await page.reload()
   // 首屏渲染完成的标志：h1 出现。之后各用例再各自等待自己关心的区域。
   await expect(page.locator('h1')).toBeVisible()
 })
@@ -64,13 +56,14 @@ test.describe('主流程冒烟', () => {
       await expect(page.locator(`#${id}`)).toHaveCount(1)
     }
     await expect(page.locator('h1')).toContainText('穿得好看')
+    await expect.poll(() => page.locator('.hero-look img').evaluate((img) => img.naturalWidth)).toBeGreaterThan(0)
+    await expect(page.locator('#studio canvas')).toHaveCount(0)
+    await page.locator('.hero-look').click()
+    await expect(page.locator('#studio .outfit-now')).toContainText('白色短袖T恤')
 
-    // 3D 是懒加载的：滚到试衣间才会挂载 canvas。
-    // 注意必须把区块滚到视口中心——IntersectionObserver 的触发条件是在视口内，
-    // scrollIntoViewIfNeeded 只保证「部分可见」，在移动端窄高视口下可能刚好不触发。
-    await scrollToSection(page, 'studio')
+    // 通过首屏的真实入口进入试衣间，确保造型和画布同时到位。
     const canvas = page.locator('#studio canvas')
-    await expect(canvas).toBeVisible({ timeout: 30000 })
+    await expect(canvas).toBeInViewport({ timeout: 30000 })
 
     // 画布必须有非零尺寸——存在但 0×0 说明渲染管线没跑起来。
     const box = await canvas.boundingBox()
@@ -141,7 +134,7 @@ test.describe('主流程冒烟', () => {
 
     // 日历区要能看到这条记录（按日期分组渲染）
     await scrollToSection(page, 'calendar')
-    await expect(page.locator('#calendar')).toContainText(/\d/)
+    await expect(page.locator('.cal-recent-btn')).toHaveCount(1)
   })
 
   // ── 4. 备份往返：导出 → 清空 → 导入 → 数据回来 ──
@@ -153,6 +146,7 @@ test.describe('主流程冒烟', () => {
 
     // 「名称」字段是 div 包裹的，不是 label，所以按 placeholder 定位。
     await form.getByPlaceholder('例如：藏青亚麻衬衫').fill('E2E 测试单品')
+    await form.getByLabel('3D 试穿款式').selectOption('shirt')
     await form.getByRole('button', { name: '添加到衣橱' }).click()
 
     // 衣橱落盘里应出现这件
@@ -168,54 +162,312 @@ test.describe('主流程冒烟', () => {
       }, { timeout: 10000 })
       .toBeGreaterThanOrEqual(1)
 
-    // 到数据管理区导出备份，拿到 JSON 文本（不下载文件，直接读 UI 给出的内容或走 storage 快照）。
-    await page.locator('#data').scrollIntoViewIfNeeded()
-    const snapshot = await page.evaluate(() => window.localStorage.getItem('stylelab:wardrobe:v1'))
-    expect(snapshot).toBeTruthy()
+    await page.getByRole('button', { name: '切换到深色主题' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'dark')
+    await page.locator('#planner .po-feedback button').first().click()
+    await page.locator('#td-city').fill('成都')
+    await page.locator('#td-city').blur()
+    await page.getByRole('button', { name: '记录今天穿了', exact: true }).first().click()
+    await page.getByRole('button', { name: /收藏当前造型/ }).click()
+    await expect(page.locator('.cal-recent-btn')).toHaveCount(1)
 
-    // 重置：按钮文案会在两次点击之间变化（「重置」→「确认重置（不可撤销）」），
-    // 所以每次点击都重新定位，并用 aria-label 前缀匹配（文案可能微调）。
-    await scrollToSection(page, 'data')
-    const resetBtn = page.locator('#data button[aria-label*="重置"]').first()
-    await expect(resetBtn).toBeVisible({ timeout: 15000 })
-    await expect(resetBtn).toBeEnabled()
-    await resetBtn.click()
-    // 第二次点击才是真正执行（第一次只是切到确认态）
-    await expect(page.locator('#data button[aria-label="确认重置本地数据"]')).toBeVisible({ timeout: 10000 })
-    await page.locator('#data button[aria-label="确认重置本地数据"]').click()
+    const data = page.locator('#data')
+    await data.scrollIntoViewIfNeeded()
+    await expect(data.locator('.dm-counts')).toContainText('日历 1 条')
+    await expect(data.locator('.dm').locator('..')).toHaveCSS('opacity', '1')
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      data.getByRole('button', { name: '导出备份文件' }).click(),
+    ])
+    const buffer = await readFile(await file.path())
+    const backup = JSON.parse(buffer.toString('utf8'))
+    const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+    expect(backup.app.version).toBe(pkg.version)
+    expect(backup.data.wardrobe.items[0].mesh).toBe('shirt')
+    expect(backup.data.calendar.entries).toHaveLength(1)
+    expect(backup.data.preferences.feedback).toHaveLength(1)
+    expect(backup.data.daily.city).toBe('成都')
+    expect(backup.data.looks).toHaveLength(1)
 
-    // 重置后 wardrobe key 会立刻被 useWardrobe 的写回 effect 重建为空衣橱
-    // （`{"version":1,"items":[]}`），所以不能断言 key 为 null——那是实现细节，
-    // 且「重置后立刻写回空值」本身是合理行为（否则下次挂载还得走一遍默认值逻辑）。
-    // 真正要断言的是：数据确实被清空了。
-    await expect
-      .poll(async () => {
-        const raw = await page.evaluate(() => window.localStorage.getItem('stylelab:wardrobe:v1'))
-        if (raw === null) return 0
-        try {
-          return (JSON.parse(raw).items || []).length
-        } catch {
-          return -1
-        }
-      }, { timeout: 10000 })
-      .toBe(0)
+    await data.getByRole('button', { name: '重置本地数据', exact: true }).click()
+    await data.getByRole('button', { name: '确认重置本地数据' }).click()
+    await expect(data.locator('.dm-status')).toContainText('已清空本地数据')
+    await expect(page.locator('#wardrobe .pref-count')).toHaveText('0 条反馈')
+    await expect(page.locator('#td-city')).toHaveValue('')
+    await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'auto')
+    await expect(page.locator('.cal-recent-btn')).toHaveCount(0)
+    expect(await page.evaluate((keys) => keys.filter((key) => localStorage.getItem(key) !== null), STORAGE_KEYS)).toEqual([])
 
-    // 把快照写回去，模拟「导入备份」，再刷新验证数据真的回来了
-    await page.evaluate((raw) => window.localStorage.setItem('stylelab:wardrobe:v1', raw), snapshot)
+    // 真正选择刚下载的文件，先看预演，再验证当前页面和下一次加载。
+    await data.locator('input[type=file]').setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/json', buffer })
+    await expect(data.locator('.dm-preview')).toContainText('日历：新增 1')
+    await data.getByRole('button', { name: '确认导入' }).click()
+    await expect(data.locator('.dm-status')).toContainText('导入完成')
+    const verify = async () => {
+      await expect(page.locator('#wardrobe .wd-card-name')).toContainText('E2E 测试单品')
+      await expect(page.locator('.cal-recent-btn')).toHaveCount(1)
+      await expect(page.locator('#wardrobe .pref-count')).toHaveText('1 条反馈')
+      await expect(page.locator('#td-city')).toHaveValue('成都')
+      await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'dark')
+      await expect(page.locator('.share-look')).toHaveCount(1)
+      const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('stylelab:calendar:v1')))
+      expect(saved.entries[0].id).toBe(backup.data.calendar.entries[0].id)
+    }
+    await verify()
     await page.reload()
-    const restored = await page.evaluate(() => {
-      const raw = window.localStorage.getItem('stylelab:wardrobe:v1')
-      if (!raw) return []
-      try {
-        return (JSON.parse(raw).items || []).map((i) => i.name)
-      } catch {
-        return []
+    await verify()
+  })
+
+  test('真人图册能切换、试穿，并排对照跟随预设和视角', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion:'reduce' })
+    await expect(page.locator('.lb-photo')).toHaveCount(3)
+    await page.locator('.lb-photo').first().click()
+    const album=page.locator('dialog[open]')
+    const title=await album.locator('h3').innerText()
+    await album.getByRole('button',{name:'下一张参考图'}).click()
+    await expect(album.locator('h3')).not.toHaveText(title)
+    const nextTitle=await album.locator('h3').innerText()
+    await expect(album.locator('.lb-credit')).toHaveAttribute('href',/^https:\/\/www\.pexels\.com\/photo\//)
+    await expect.poll(()=>album.locator('img').evaluate(img=>img.naturalWidth)).toBeGreaterThan(0)
+    expect(await album.locator('img').evaluate(img=>img.clientWidth)).toBeGreaterThan(200)
+    await album.locator('.lb-try').click()
+    await expect(album).toHaveCount(0)
+    await expect(page.locator('.lb-reference-copy b')).toContainText(nextTitle)
+    await page.getByRole('button',{name:'并排对照'}).click()
+    await page.locator('.preset-btn').filter({hasText:'通勤体面'}).click()
+    await expect(page.locator('.lb-compare img')).toHaveAttribute('alt',/蓝色西装/)
+    await expect(page.locator('.stage canvas')).toBeVisible({timeout:30000})
+    const stage = page.locator('.stage')
+    for (const name of ['侧面','背面','正面','近看','全身']) {
+      await stage.getByRole('button',{name,exact:true}).click()
+      await expect(stage.locator('canvas')).toBeVisible()
+    }
+    const cut=page.locator('.cut-preview')
+    const before=await page.locator('.outfit-now').innerText()
+    for (const label of ['修身','宽松','常规','原款']) {
+      const button=cut.getByRole('button',{name:label})
+      await button.click()
+      await expect(button).toHaveAttribute('aria-pressed','true')
+    }
+    expect(await page.locator('.outfit-now').innerText()).toBe(before)
+    const ratio=await stage.evaluate(el=>el.querySelector('canvas').clientWidth/el.clientWidth)
+    expect(ratio).toBeGreaterThan(.44)
+    expect(ratio).toBeLessThan(.58)
+    expect(await stage.locator('.stage-badge').evaluate(el=>el.offsetHeight)).toBeLessThan(80)
+    await page.locator('.lb-reference-copy .lb-mini').click()
+    expect(await album.locator('img').evaluate(img=>img.clientWidth)).toBeGreaterThan(200)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button',{name:'收起对照'}).click()
+    await expect(page.locator('.lb-compare')).toHaveCount(0)
+  })
+
+  test('衣物取色：低对比照片先给大类，修正款式、取消、重选都不覆盖手填信息', async ({page}) => {
+    const form = page.locator('.wd-form')
+    const input = form.getByLabel('选择衣物照片')
+    const data = await page.evaluate(() => {
+      const c = document.createElement('canvas')
+      c.width = c.height = 128
+      const context = c.getContext('2d')
+      context.fillStyle = '#e2e2e2'
+      context.fillRect(0,0,128,128)
+      context.fillStyle = '#e9e9e9'
+      for (let y = 15; y < 112; y++) {
+        const w = y<48 ? Math.floor(43+(y-14)*.37) : 33
+        context.fillRect(64-w,y,2*w+1,1)
+      }
+      return c.toDataURL()
+    })
+    const file = { name:'light.png',mimeType:'image/png',buffer:Buffer.from(data.split(',')[1],'base64') }
+    await input.setInputFiles(file)
+    await expect(form.locator('.wd-intake [role="status"]')).toContainText('已填写大类')
+    await expect(form.getByLabel('名称')).toHaveValue('白色上装')
+    await form.getByRole('button',{name:'短袖 T 恤'}).click()
+    await expect(form.getByLabel('3D 试穿款式')).toHaveValue('tee')
+    await form.getByLabel('名称').fill('我自己的白 T')
+    await form.getByRole('button',{name:'取消选图'}).click()
+    await expect(form.getByLabel('名称')).toHaveValue('我自己的白 T')
+    await input.setInputFiles({name:'broken.png',mimeType:'image/png',buffer:Buffer.from('invalid')})
+    await expect(form.locator('.wd-intake [role="status"]')).toContainText('无法识别')
+    await expect(form.getByLabel('名称')).toHaveValue('我自己的白 T')
+    await input.setInputFiles(file)
+    await expect(form.locator('.wd-retain')).toBeVisible()
+    await expect(form.getByLabel('名称')).toHaveValue('我自己的白 T')
+  })
+
+  test('衣物照片在本机识别，可修正分类并随单品一次保存，取消时不写盘', async ({ page }) => {
+    const form = page.locator('.wd-form')
+    const data = await page.evaluate(() => {
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 128
+      const ctx = canvas.getContext('2d')
+      ctx.fillStyle = '#f6f5f3'
+      ctx.fillRect(0,0,128,128)
+      ctx.fillStyle = '#2f4d78'
+      ctx.fillRect(37,6,54,32)
+      ctx.fillRect(37,38,22,84)
+      ctx.fillRect(69,38,22,84)
+      return canvas.toDataURL()
+    })
+    const requests = []
+    page.on('request', request => {
+      if (request.method() !== 'GET' || (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(page.url()).origin)) requests.push(request.method())
+    })
+    const file = { name:'item.png',mimeType:'image/png',buffer:Buffer.from(data.split(',')[1],'base64') }
+    const input = form.getByLabel('选择衣物照片')
+    await input.setInputFiles(file)
+    await expect(form.locator('.wd-retain')).toBeVisible()
+    await expect(form.getByLabel('分类')).toHaveValue('bottoms')
+    await expect(form.getByLabel('用取色器选颜色')).toHaveValue('#2f4d78')
+    await form.getByRole('button',{name:'取消选图'}).click()
+    await expect(form.getByLabel('名称')).toHaveValue('')
+    expect(await page.evaluate(()=>localStorage.getItem('stylelab:wardrobe:v1'))).toBeNull()
+    await input.setInputFiles(file)
+    await expect(form.locator('.wd-retain')).toBeVisible()
+    await form.getByLabel('3D 试穿款式').selectOption('pants-denim')
+    await form.getByLabel('名称').fill('深蓝试穿牛仔裤')
+    await form.getByRole('button',{name:'添加到衣橱'}).click()
+    await expect(page.locator('.wd-card img')).toHaveCount(1)
+    await page.reload()
+    await expect(page.locator('.wd-card img')).toHaveAttribute('alt', '深蓝试穿牛仔裤 的照片')
+    const stored = await page.evaluate(()=>JSON.parse(localStorage.getItem('stylelab:wardrobe:v1')).items[0])
+    expect(stored.mesh).toBe('pants-denim')
+    expect(stored.photoId).toBeTruthy()
+    await input.setInputFiles(file)
+    await form.getByRole('checkbox', { name:/存入本机衣橱/ }).uncheck()
+    await form.getByLabel('名称').fill('仅记录款式')
+    await form.getByRole('button',{name:'添加到衣橱'}).click()
+    await expect(page.locator('.wd-card')).toHaveCount(2)
+    expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('stylelab:wardrobe:v1')).items[1].photoId)).toBeNull()
+    await page.emulateMedia({reducedMotion:'reduce'})
+    const dataPanel=page.locator('#data')
+    await dataPanel.scrollIntoViewIfNeeded()
+    await dataPanel.getByRole('button',{name:'重新统计本地数据'}).click()
+    await expect(dataPanel.locator('.dm-counts')).toContainText('照片 1 张')
+    const [download]=await Promise.all([
+      page.waitForEvent('download'),
+      dataPanel.getByRole('button',{name:'导出备份文件'}).click(),
+    ])
+    const buffer=await readFile(await download.path())
+    expect(JSON.parse(buffer.toString()).data.images.map(image=>image.id)).toEqual([stored.photoId])
+    await dataPanel.getByRole('button',{name:'重置本地数据',exact:true}).click()
+    await dataPanel.getByRole('button',{name:'确认重置本地数据'}).click()
+    await expect(dataPanel.locator('.dm-status')).toContainText('已清空本地数据')
+    await dataPanel.locator('input[type=file]').setInputFiles({name:'photo.json',mimeType:'application/json',buffer})
+    await dataPanel.getByRole('button',{name:'确认导入'}).click()
+    await expect(dataPanel.locator('.dm-status')).toContainText('导入完成')
+    await expect.poll(()=>page.locator('.wd-card img').evaluateAll(imgs=>imgs.filter(img=>img.naturalWidth>0).length)).toBe(1)
+    expect(requests).toEqual([])
+  })
+
+  test('个人单品试穿与收藏：切换分类、删除后刷新仍能回填其余单品', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const form = page.locator('.wd-form')
+    await form.getByLabel('名称').fill('测试牛仔裤')
+    await form.getByLabel('分类').selectOption('bottoms')
+    await form.getByLabel('3D 试穿款式').selectOption('pants-denim')
+    await form.getByRole('button', { name: '添加到衣橱' }).click()
+    const card = page.locator('.wd-card-actions')
+    await card.getByRole('button', { name: '试穿' }).click()
+    await expect(page.locator('#studio canvas')).toBeInViewport()
+    await expect(page.locator('#studio .outfit-now')).toContainText('测试牛仔裤')
+    await page.getByRole('button', { name: /收藏当前造型/ }).click()
+    await card.getByRole('button', { name: '删除' }).click()
+    await card.getByRole('button', { name: '删除' }).click()
+    await expect(page.locator('#studio .outfit-now')).not.toContainText('测试牛仔裤')
+    await page.reload()
+    await expect(page.locator('.share-look-apply')).toBeEnabled()
+    await page.locator('.share-look-apply').click()
+    await expect(page.locator('#studio .outfit-now')).toContainText('深蓝直筒牛仔裤')
+  })
+
+  test('导航在窄桌面与平板上不挤出屏幕，锚点和侧栏高亮一致', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    for (const width of [1280, 1024, 820, 680, 393, 320]) {
+      await page.setViewportSize({ width, height: 850 })
+      await expect.poll(() => page.evaluate(() => {
+        const root = document.documentElement
+        const nav = document.querySelector('.nav')
+        return root.scrollWidth <= root.clientWidth + 1 &&
+          document.querySelector('.theme-toggle').getBoundingClientRect().right <= root.clientWidth + 1 &&
+          Math.abs(parseFloat(getComputedStyle(root).scrollPaddingTop) - nav.offsetHeight - 15) < 2
+      }), { message: '检查视口宽度 ' + width }).toBe(true)
+    }
+    for (const id of ['today', 'data']) {
+      await page.locator('.nav-links a[href="#' + id + '"]').click()
+      await expect(page.locator('.nav-links [aria-current]')).toHaveAttribute('href', '#' + id)
+      await expect(page.locator('.chapter-rail [aria-current]')).toHaveAttribute('href', '#' + id)
+      await expect.poll(() => page.evaluate((id) =>
+        document.querySelector('#' + id + ' h2').getBoundingClientRect().top >= document.querySelector('.nav').getBoundingClientRect().bottom, id)).toBe(true)
+    }
+  })
+
+  test('双标签页：记录、偏好和主题同步，重置后不写回空值', async ({ page, context }) => {
+    const other = await context.newPage()
+    await other.goto('/')
+    await expect(other.locator('h1')).toBeVisible()
+    await page.locator('#planner .po-feedback button').first().click()
+    await page.getByRole('button', { name: '切换到深色主题' }).click()
+    await page.getByRole('button', { name: '记录今天穿了', exact: true }).first().click()
+    await expect(other.locator('#wardrobe .pref-count')).toHaveText('1 条反馈')
+    await expect(other.locator('html')).toHaveAttribute('data-theme-mode', 'dark')
+    await expect(other.locator('.cal-recent-btn')).toHaveCount(1)
+    await other.getByRole('button', { name: '记录今天穿了', exact: true }).first().click()
+    await expect(page.locator('.cal-recent-btn')).toHaveCount(2)
+    await other.getByRole('button', { name: '重置本地数据', exact: true }).click()
+    await other.getByRole('button', { name: '确认重置本地数据' }).click()
+    await expect(page.locator('.cal-recent-btn')).toHaveCount(0)
+    await expect(page.locator('#wardrobe .pref-count')).toHaveText('0 条反馈')
+    await expect(page.locator('html')).toHaveAttribute('data-theme-mode', 'auto')
+    expect(await page.evaluate((keys) => keys.filter((key) => localStorage.getItem(key) !== null), STORAGE_KEYS)).toEqual([])
+  })
+
+  test('打开损坏的本地数据不覆盖原值', async ({ page }) => {
+    const keys = STORAGE_KEYS.filter((key) => !key.endsWith(':theme'))
+    await page.evaluate((keys) => keys.forEach((key) => localStorage.setItem(key, '{bad')), keys)
+    await page.reload()
+    await expect(page.locator('#calendar')).toContainText('日历数据损坏')
+    expect(await page.evaluate((keys) => keys.map((key) => localStorage.getItem(key)), keys)).toEqual(keys.map(() => '{bad'))
+  })
+
+  test('日历写入失败时保留页面记录，明确提示且穿着次数不增加', async ({ page }) => {
+    const form = page.locator('.wd-form')
+    await form.getByLabel('名称').fill('写入测试')
+    await form.getByRole('button', { name: '添加到衣橱' }).click()
+    await page.locator('.wd-card-actions').getByRole('button', { name: '试穿' }).click()
+    await expect(page.locator('#studio .outfit-now')).toContainText('写入测试')
+    await page.evaluate(() => {
+      const original = Storage.prototype.setItem
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'stylelab:calendar:v1') throw new DOMException('空间不足', 'QuotaExceededError')
+        return original.call(this, key, value)
       }
     })
-    expect(restored).toContain('E2E 测试单品')
-    // 页面上也应当能看到（衣橱区渲染个人单品）
-    await scrollToSection(page, 'wardrobe')
-    await expect(page.locator('#wardrobe')).toContainText('E2E 测试单品', { timeout: 15000 })
+    await page.getByRole('button', { name: '记录 3D 里的这套' }).click()
+    await expect(page.locator('#calendar')).toContainText('穿着次数未增加')
+    await expect(page.locator('.cal-recent-btn')).toHaveCount(1)
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('stylelab:wardrobe:v1')).items[0].wearCount)).toBe(0)
+    expect(await page.evaluate(() => localStorage.getItem('stylelab:calendar:v1'))).toBeNull()
+  })
+
+  test('天气请求返回后保留查询期间修改的场合', async ({ page }) => {
+    await page.route('https://geocoding-api.open-meteo.com/**', (route) =>
+      route.fulfill({ json: { results: [{ name: '成都', latitude: 30, longitude: 104 }] } }))
+    let finishForecast
+    const ready = new Promise((resolve) => { finishForecast = resolve })
+    await page.route('https://api.open-meteo.com/**', async (route) => {
+      await ready
+      await route.fulfill({ json: { current: { temperature_2m: 9, weather_code: 61 } } })
+    })
+    await page.locator('#td-city').fill('成都')
+    const forecast = page.waitForRequest('https://api.open-meteo.com/**')
+    await page.getByRole('button', { name: '联网更新' }).click()
+    await forecast
+    const date = page.locator('button[name="occasion-date"]')
+    await date.click()
+    finishForecast()
+    await expect(page.locator('#td-temp')).toHaveValue('9')
+    await expect(date).toHaveAttribute('aria-pressed', 'true')
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('stylelab:daily:v1')).occasion)).toBe('date')
   })
 
   // ── 5. 导出造型卡：Canvas 2D 引擎与下载路径 ──

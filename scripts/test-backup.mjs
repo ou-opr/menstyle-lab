@@ -6,6 +6,7 @@ import {
   BACKUP_SCHEMA,
   BACKUP_VERSION,
   STORAGE_KEYS,
+  applyPlan,
   backupFilename,
   collectBackup,
   exportBackup,
@@ -191,6 +192,16 @@ check('合并：导入方 updatedAt 更旧时保留本地（kept）', () => {
   assert.equal(stats.updated, 0)
 })
 
+check('重复合并同一备份，反馈条数和偏好权重均不翻倍', () => {
+  const pref = {
+    version: 1,
+    feedback: [{ id: 'f1', at: 'today', kind: 'like', outfit: look().outfit, reasons: [] }],
+    weights: { itemIds: { 't-white': 2 }, colors: { light: 1 }, formalities: {} },
+  }
+  const first = mergePreferences(null, pref).value
+  assert.deepEqual(mergePreferences(first, pref).value, first)
+})
+
 check('合并：偏好反馈按 id 去重，权重各桶相加并夹在 [-12, 12]', () => {
   const current = {
     version: 1,
@@ -340,7 +351,41 @@ await acheck('写入抛错时回滚：setItem 中途失败不得留下半写状�
   assert.deepEqual(after.map((l) => l.id), ['orig'], '第一个 key 必须被还原成原值')
 })
 
+check('读取回滚快照失败时不写入，也不删除无法读取的旧值', () => {
+  const writes = [{ key: 'a', value: '1' }, { key: 'b', value: '2' }]
+  const mutations = []
+  const result = applyPlan({ writes }, {
+    getItem(key) { if (key === 'b') throw new Error('读取失败'); return '原始值' },
+    setItem(key) { mutations.push(key) },
+    removeItem(key) { mutations.push(key) },
+  })
+  assert.equal(result.ok, false)
+  assert.deepEqual(mutations, [])
+})
+
+await acheck('合并导入不会用备份覆盖无法解析的本地日历', async () => {
+  const storage = fakeStorage({ [STORAGE_KEYS.calendar]: '{bad' })
+  const backup = collectBackup({ storage: fakeStorage({ [STORAGE_KEYS.calendar]: '{"entries":[]}' }) }).backup
+  const result = await importBackup(JSON.stringify(backup), { storage })
+  assert.equal(result.code, 'read-failed')
+  assert.equal(storage.getItem(STORAGE_KEYS.calendar), '{bad')
+})
+
 // ============================================================ 6. 照片（注入假 imageStore）
+await acheck('空衣橱不导出无关照片，损坏日历不伪装成空日历', async () => {
+  const storage = fakeStorage({ [STORAGE_KEYS.calendar]: '{' })
+  const imageStore = {
+    exportImages: async (ids) => {
+      assert.deepEqual(ids, [])
+      return [{ id: 'orphan', type: 'image/png', dataUrl: 'data:image/png;base64,AAAA' }]
+    },
+  }
+  const { backup, warnings } = await exportBackup({ storage, imageStore })
+  assert.deepEqual(backup.data.images, [])
+  assert.equal(backup.data.calendar, null)
+  assert.ok(warnings.some((w) => w.includes('日历读取失败')))
+})
+
 await acheck('照片往返：注入假 imageStore 时走 exportImages / importImages', async () => {
   const store = fakeStorage({
     [STORAGE_KEYS.wardrobe]: JSON.stringify({ version: 1, items: [item({ photoId: 'p-1' })] }),

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { invalidate } from '@react-three/fiber'
 import cottonDiffUrl from '../assets/textures/pbr/cotton_diff.webp'
 import cottonNorUrl from '../assets/textures/pbr/cotton_nor.webp'
 import cottonRoughUrl from '../assets/textures/pbr/cotton_rough.webp'
@@ -245,6 +246,8 @@ function loadPBRTexture(url, { srgb, placeholder, repeatX, repeatY }) {
     // dispose 会释放这层 GPU 分配，下一次渲染才按真实尺寸重新 texStorage2D 定容。
     placeholder.dispose()
     placeholder.needsUpdate = true
+    // demand 场景可能已停帧。贴图到达后立即请求一次绘制，无需等用户再拖动。
+    invalidate()
   }, undefined, () => {
     // 加载失败就保留中性占位（白 / 平法线）：材质仍可渲染，只是缺少织纹细节。
   })

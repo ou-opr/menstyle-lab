@@ -24,7 +24,7 @@ import {
  *        传入后，个人单品的颜色/正式度才能参与偏好权重；不传则只用系统目录。
  */
 export function usePreferences(personalItems) {
-  const [raw, setRaw] = usePersistentState(PREFERENCES_KEY, createEmptyPreferences(), {
+  const [raw, setRaw, reload] = usePersistentState(PREFERENCES_KEY, createEmptyPreferences(), {
     validate: isValidPreferences,
   })
 
@@ -57,7 +57,7 @@ export function usePreferences(personalItems) {
 
   // 固定返回对象引用：每次新建字面量会让下游 memo 全部失效（同 useWardrobe 的问题）。
   return useMemo(
-    () => ({ preferences, summary, isEmpty, items, recordFeedback, deltaOf, reset }),
-    [preferences, summary, isEmpty, items, recordFeedback, deltaOf, reset],
+    () => ({ preferences, summary, isEmpty, items, recordFeedback, deltaOf, reset, reload }),
+    [preferences, summary, isEmpty, items, recordFeedback, deltaOf, reset, reload],
   )
 }

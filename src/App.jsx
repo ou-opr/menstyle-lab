@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LazyStudio } from './components/LazyStudio'
 import { describeBodyProfile } from './three/bodyProfile'
 import { Panel } from './components/Panel'
@@ -10,8 +10,8 @@ import ScoreCard from './components/ScoreCard'
 import { ShareBar } from './components/ShareBar'
 import { OutfitCollage } from './components/OutfitCollage'
 import { LazyColorLab } from './components/LazyColorLab'
-import { ThemeToggle } from './components/ThemeToggle'
-import { ChapterRail } from './components/ChapterRail'
+import { readStoredMode } from './components/ThemeToggle'
+import { SiteNavigation } from './components/ChapterRail'
 import { CountUp } from './components/CountUp'
 import { IconMouse, IconPause, IconPlay, IconRotateCcw } from './components/icons'
 import {
@@ -29,13 +29,15 @@ import { useDaily } from './hooks/useDaily'
 import { useCalendar } from './hooks/useCalendar'
 import { useLooks } from './hooks/useLooks'
 import { useCrossTabSync } from './hooks/useCrossTabSync'
-import { pruneCalendarRef, pruneLooksRef } from './data/references.js'
-import { useNavScroll, useScrollReveal } from './hooks/useMotion'
+import { pruneCalendarRef, pruneLooksRef, wearableOutfit } from './data/references.js'
+import { useReducedMotion, useScrollReveal } from './hooks/useMotion'
 import { byId, TOPS, OUTERS, BOTTOMS, SHOES, ACCS, PRESETS, setWardrobeItems } from './data/catalog'
 import { getAdvice, LAWS } from './data/advice'
 import { decodeOutfit } from './data/share'
-import { STORAGE_KEYS, defaultStorage } from './data/backup'
+import { STORAGE_KEYS } from './data/backup'
 import { PROJECT_STATS } from './data/stats'
+import { CoverLooks, StudioReference } from './components/Lookbook'
+import fashionLicense from './assets/Fashion-MNIST-LICENSE.txt?raw'
 import './styles/stage.css'
 
 const DEFAULT_OUTFIT = PRESETS[0].outfit
@@ -55,7 +57,6 @@ const CHAPTERS = [
   { id: 'sources', no: '10', label: '博主资源' },
   { id: 'data', no: '11', label: '数据管理' },
 ]
-const SECTION_IDS = CHAPTERS.map((chapter) => chapter.id)
 
 const cloneOutfit = (o) => ({ ...o, accs: Array.isArray(o?.accs) ? [...o.accs] : [] })
 
@@ -76,16 +77,20 @@ function readOutfitFromHash(hash) {
 
 export default function App() {
   // 首帧就尝试读取分享链接：这样朋友打开链接立刻看到那一套，而不是先闪一下默认造型
-  const [outfit, setOutfit] = useState(() => cloneOutfit(readOutfitFromHash(window.location.hash) ?? DEFAULT_OUTFIT))
+  const [selection, setOutfit] = useState(() => cloneOutfit(readOutfitFromHash(window.location.hash) ?? DEFAULT_OUTFIT))
+  const [themeMode, setThemeMode] = useState(readStoredMode)
+  const reducedMotion = useReducedMotion()
+  const [fitPreview, setFitPreview] = useState('')
+  const [view, setView] = useState({ angle: .27, close: false, revision: 0 })
+  const chooseAngle = (angle, close = view.close) => {
+    setAutoRotate(false)
+    setView({ angle, close, revision: view.revision + 1 })
+  }
   const [autoRotate, setAutoRotate] = useState(false)
   const [hashNotice, setHashNotice] = useState('')
   // 身高/体型由 App 持有：个人方案用它挑造型，3D 试衣间用同一份参数缩放模特。
   const [profile, setProfile] = useState(DEFAULT_PROFILE)
-  const navLinksRef = useRef(null)
-  const navRef = useRef(null)
 
-  // 表现层：导航阅读进度条、区块滚动入场。都不参与业务状态。
-  useNavScroll(navRef)
   useScrollReveal()
 
   // 阶段一：一份照片仓库后端 + 一份衣橱 store + 一份偏好 store，全部提升到这里。
@@ -101,7 +106,6 @@ export default function App() {
   // 收藏夹也提到 App 层：导入备份改的是 localStorage，组件私有 state 读不到，
   // 导入后再点一次「收藏」就会用旧数组把刚导入的收藏覆盖掉。抬上来才能显式重读。
   const looksStore = useLooks()
-  const { reload: reloadLooks } = looksStore
 
   // 删掉一件个人单品后，日历与收藏夹里指向它的 id 会变成孤儿（UI 会直接显示原始 UUID）。
   // 这里做一次下游清理；用 useCallback 固定身份，避免 wardrobe 的 remove 反复换新。
@@ -112,34 +116,27 @@ export default function App() {
       setHashNotice(`已顺带清理 ${prunedCalendar.changed} 条日历里的失效单品`)
     }
     const prunedLooks = pruneLooksRef(looksStore.looks, id)
-    if (prunedLooks.changed > 0) looksStore.replaceAll(prunedLooks.looks)
+    if (prunedLooks.changed > 0) {
+      looksStore.replaceAll(prunedLooks.looks)
+      setHashNotice('已移除收藏中的这件单品，缺少的上装、下装或鞋履已换成基础款。')
+    }
   }, [calendar, looksStore])
 
   const wardrobe = useWardrobe({ imageStore: imageStore.backend, onItemRemoved })
   const preferences = usePreferences(wardrobe.items)
 
-  // 跨标签页同步：另一个标签页改了 localStorage 时，本页跟着重读。
-  // 不装这个监听的话，两个页面各自持有 state 快照，后写的一方会静默覆盖先写的一方
-  // （典型场景：A 页记了日历，B 页改衣橱，B 的整块写入会把日历写回旧值）。
-  // storage 事件只在「其它」标签页写入时触发，正好是「外部变更 → 本页重读」。
-  useCrossTabSync({
-    [STORAGE_KEYS.wardrobe]: () => wardrobe.replaceAll(defaultStorage()?.getItem(STORAGE_KEYS.wardrobe)),
-    [STORAGE_KEYS.daily]: () => daily.replaceAll(defaultStorage()?.getItem(STORAGE_KEYS.daily)),
-    [STORAGE_KEYS.calendar]: () => calendar.replaceAll(defaultStorage()?.getItem(STORAGE_KEYS.calendar)),
-    [STORAGE_KEYS.looks]: reloadLooks,
+  const syncFromStorage = useCrossTabSync({
+    [STORAGE_KEYS.wardrobe]: wardrobe.reload,
+    [STORAGE_KEYS.daily]: daily.reload,
+    [STORAGE_KEYS.calendar]: calendar.reload,
+    [STORAGE_KEYS.looks]: looksStore.reload,
+    [STORAGE_KEYS.preferences]: preferences.reload,
+    [STORAGE_KEYS.theme]: () => setThemeMode(readStoredMode()),
   })
 
-  // 把个人单品登记进目录查找层，让衣柜条、3D 试衣间与建议引擎都能按 id 取到它们。
-  //
-  // 为什么用 useMemo 而不是直接在渲染体里调用：
-  //   直接在渲染体里写模块级变量是副作用。React 18 并发渲染下，一次被丢弃的 render
-  //   会把全局注册表留在错误版本上（下一个渲染用到的 byId 就是旧数据）。
-  // useMemo 里做这件事安全的原因：
-  //   它在**渲染期间同步**执行（子组件渲染前就已完成），不会晚一帧；
-  //   而 setWardrobeItems 每次按入参重建等价 Map，重复执行是幂等的，
-  //   所以 StrictMode 的双执行也不会累积错误状态。
-  // 依赖只看 items 数组本身：数组引用不变就不重建，省掉每次渲染的无谓 Map 分配。
+  // 目录供 3D 和建议引擎按 ID 查找。衣橱变更时也要更新当前试穿，避免引用已删除的单品。
   useMemo(() => setWardrobeItems(wardrobe.items), [wardrobe.items])
+  const outfit = useMemo(() => wearableOutfit(selection, wardrobe.items), [selection, wardrobe.items])
 
   // 浏览器前进/后退、或用户手动改 hash 时同步。用 event.state 无关，
   // 只读 location.hash，因此 replaceState 写入的那次不会重复触发回填。
@@ -166,107 +163,22 @@ export default function App() {
     return () => clearTimeout(t)
   }, [hashNotice])
 
-  // 顶部导航增强：移动端横滑渐隐提示 + 当前区块高亮。
-  // 高亮用 IntersectionObserver 观察 11 个 section 驱动；滚动结束点未必触发 IO 回调，
-  // 因此另挂一个 rAF 节流的 scroll 监听做最终校正，两者共用同一个 applyCurrent。
-  useEffect(() => {
-    const navLinks = navLinksRef.current
-    if (!navLinks) return undefined
-
-    const updateFade = () => {
-      const maxLeft = navLinks.scrollWidth - navLinks.clientWidth
-      const scrollable = getComputedStyle(navLinks).overflowX === 'auto'
-      if (!scrollable || maxLeft <= 1) {
-        navLinks.classList.remove('nav-can-left', 'nav-can-right')
-        return
-      }
-      navLinks.classList.toggle('nav-can-left', navLinks.scrollLeft > 1)
-      navLinks.classList.toggle('nav-can-right', navLinks.scrollLeft < maxLeft - 1)
-    }
-    updateFade()
-    navLinks.addEventListener('scroll', updateFade, { passive: true })
-    window.addEventListener('resize', updateFade)
-
-    const links = Array.from(navLinks.querySelectorAll('a[href^="#"]'))
-    const sections = SECTION_IDS
-      .map((id) => document.getElementById(id))
-      .filter(Boolean)
-    const BAND_TOP = 78
-    const BAND_EPS = 2
-
-    const pickCurrent = () => {
-      // 首选：横跨「导航下沿 + 余量」这条线的区块（正在读的区块）。
-      // 布局高度是小数，78.109px 这类亚像素会让严格比较失手，加 2px 容差，
-      // 并在同时命中的区块里取 top 最大者（最贴近读线的那个）。
-      let current = null
-      let currentTop = -Infinity
-      for (const sec of sections) {
-        const r = sec.getBoundingClientRect()
-        if (r.top <= BAND_TOP + BAND_EPS && r.bottom > BAND_TOP && r.top > currentTop) {
-          current = sec
-          currentTop = r.top
-        }
-      }
-      if (current) return current
-      // 页面最底部时最后一段可能顶不到 BAND_TOP：取视口内文档序最后的区块兜底。
-      const vh = window.innerHeight
-      let fallback = null
-      for (const sec of sections) {
-        const r = sec.getBoundingClientRect()
-        if (r.top < vh && r.bottom > 0) fallback = sec
-      }
-      return fallback
-    }
-
-    const applyCurrent = () => {
-      const current = pickCurrent()
-      for (const sec of sections) {
-        const link = links.find((a) => a.getAttribute('href') === `#${sec.id}`)
-        if (!link) continue
-        if (current === sec) link.setAttribute('aria-current', 'true')
-        else link.removeAttribute('aria-current')
-      }
-    }
-
-    const observer = new IntersectionObserver(applyCurrent, { rootMargin: '-78px 0px -55% 0px' })
-    sections.forEach((sec) => observer.observe(sec))
-
-    let raf = 0
-    const onScroll = () => {
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; applyCurrent() })
-    }
-    // scrollend 在滚动（含平滑锚点跳转）真正停稳后触发，保证最终高亮准确；
-    // 旧内核没有 scrollend 时，rAF 节流的 scroll 监听仍能逐帧校正。
-    window.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('scrollend', applyCurrent)
-    applyCurrent()
-
-    return () => {
-      navLinks.removeEventListener('scroll', updateFade)
-      window.removeEventListener('resize', updateFade)
-      window.removeEventListener('scroll', onScroll)
-      window.removeEventListener('scrollend', applyCurrent)
-      if (raf) cancelAnimationFrame(raf)
-      observer.disconnect()
-    }
-  }, [])
-
   const applyOutfit = useCallback((next) => setOutfit(cloneOutfit(next)), [])
 
   const tryRecommendedLook = useCallback((nextOutfit) => {
     setOutfit(cloneOutfit(nextOutfit))
-    requestAnimationFrame(() => document.getElementById('studio')?.scrollIntoView({ behavior: 'smooth' }))
+    requestAnimationFrame(() => document.getElementById('studio')?.scrollIntoView({ block: 'start' }))
   }, [])
 
-  // 记一条造型日记：日历落盘 + 个人单品穿着 +1。两件事要么都做，要么都不做，
-  // 所以日历写入失败时直接返回失败，不再累加穿着次数（否则次数会凭空多出来）。
-  // 必须用 wearMany 一次记完：wear 读的是渲染期闭包里的 state，循环调用会让后一件
-  // 覆盖前一件，一套造型 N 件个人单品最后只有 1 件真的 +1。
+  // 只有日历落盘成功才增加穿着次数，写入失败时仍可在本页看见记录。
   const recordLook = useCallback((target, meta) => {
     const extra = meta && typeof meta === 'object' ? meta : {}
     const result = calendar.add({ ...extra, outfit: target })
     if (!result.entry) {
       return { ok: false, message: (result.errors && result.errors[0]) || '记录失败' }
+    }
+    if (!result.persisted) {
+      return { ok: false, persisted: false, message: '日历仅保留在当前页面，刷新后会丢失。穿着次数未增加。' }
     }
     wardrobe.wearMany(personalItemsOf(target))
     return { ok: true, message: `已记录到 ${result.entry.date}`, entry: result.entry }
@@ -277,23 +189,6 @@ export default function App() {
     const item = wardrobe.create({ ...input, status: 'wishlist' })
     return item ? { ok: true, item } : { ok: false, message: '加入想买清单失败' }
   }, [wardrobe])
-
-  // 导入备份/重置之后，数据管理器改的是 localStorage，而上面几个 hook 还握着旧 state。
-  // 这里让它们重新读盘——否则用户看到「导入完成」但页面毫无变化，会以为导入没生效。
-  // 注意收藏夹（looks）也存在 localStorage 里，它是 App 持有的 state，导入后必须一起重读，
-  // 否则下一次「收藏这套」会用旧数组写回，把刚导入的收藏整个覆盖掉。
-  const syncFromStorage = useCallback(() => {
-    try {
-      const store = defaultStorage()
-      if (!store) return
-      wardrobe.replaceAll(store.getItem(STORAGE_KEYS.wardrobe))
-      daily.replaceAll(store.getItem(STORAGE_KEYS.daily))
-      calendar.replaceAll(store.getItem(STORAGE_KEYS.calendar))
-      reloadLooks()
-    } catch (error) {
-      console.warn('STYLE LAB: 重新读取本地数据失败，请手动刷新页面', error)
-    }
-  }, [wardrobe, daily, calendar, reloadLooks])
 
   // 衣橱卡片上的「试穿」：个人单品也要能上身，所以按 category 落到对应槽位。
   // 配饰是数组槽，重复点同一件时直接幂等（不叠加重复 id）。
@@ -310,6 +205,7 @@ export default function App() {
       else return current
       return next
     })
+    requestAnimationFrame(() => document.getElementById('studio')?.scrollIntoView({ block: 'start' }))
   }, [])
 
   // 评分卡与建议面板共用同一次评分结果，避免重复计算（16848 组合的评分函数不便宜）
@@ -322,6 +218,10 @@ export default function App() {
     }
   }, [outfit])
 
+  const collageLooks = useMemo(() => [
+    { name: '当前造型', outfit, score: advice?.score?.total ?? null },
+  ], [outfit, advice])
+
   const current = [
     { k: '上装', v: byId(TOPS, outfit.top)?.name, hex: byId(TOPS, outfit.top)?.hex, on: () => setOutfit((o) => ({ ...o, top: 't-white' })) },
     { k: '外套', v: outfit.outer === 'o-none' ? '无' : byId(OUTERS, outfit.outer)?.name, hex: byId(OUTERS, outfit.outer)?.hex, on: () => setOutfit((o) => ({ ...o, outer: 'o-none' })) },
@@ -333,36 +233,14 @@ export default function App() {
     <>
       <a className="skip-link" href="#main">跳到主要内容</a>
 
-      <nav className="nav" ref={navRef}>
-        <div className="nav-inner">
-          <div className="logo">型格 <span className="en">STYLE LAB</span></div>
-          {/* 间距走 CSS 里的 .nav-links { gap: var(--sp-5) }，不再内联写死：
-              内联值会盖掉样式表，改令牌时导航间距调不动（原先写死 20px 而令牌是另一套值）。 */}
-          <div className="nav-links" ref={navLinksRef}>
-            <a href="#planner">个人方案</a>
-            <a href="#wardrobe">我的衣橱</a>
-            <a href="#today">今日穿搭</a>
-            <a href="#calendar">穿搭日历</a>
-            <a href="#capsule">胶囊衣橱</a>
-            <a href="#studio">3D 试衣间</a>
-            <a href="#color">色彩实验室</a>
-            <a href="#advice">穿搭建议</a>
-            <a href="#laws">穿搭法则</a>
-            <a href="#sources">博主资源</a>
-            <a href="#data">数据管理</a>
-          </div>
-          <ThemeToggle />
-        </div>
-      </nav>
-
-      <ChapterRail items={CHAPTERS} />
+      <SiteNavigation items={CHAPTERS} mode={themeMode} setMode={setThemeMode} />
 
       {/* 分享链接载入提示：读屏可闻的浮层。配色只走令牌，不写颜色字面量。 */}
       <div
         role="status"
         aria-live="polite"
         style={{
-          position: 'fixed', left: '50%', top: 74, transform: 'translateX(-50%)', zIndex: 150,
+          position: 'fixed', left: '50%', top: 'var(--nav-offset)', transform: 'translateX(-50%)', zIndex: 150,
           display: hashNotice ? 'block' : 'none',
           background: 'var(--card)', color: 'var(--ink)', border: '1px solid var(--line)',
           borderRadius: 99, padding: '8px 18px', fontSize: 13,
@@ -374,17 +252,29 @@ export default function App() {
 
       <main id="main">
         <header className="hero">
-          <h1><span className="hero-line"><span className="hero-line-inner">穿得好看，</span></span><span className="hero-line"><span className="hero-line-inner"><em>是可以学的</em>。</span></span></h1>
-          <p className="sub">
-            我们调研了 B站、知乎、小红书、YouTube、Reddit 上数十位男士穿搭博主的视频与帖子，
-            把他们的建议整理成一个可交互的 3D 试衣间：换个上装，立刻告诉你该配什么裤子、什么鞋、什么配饰——每条建议都注明出处。
-          </p>
-          <div className="hero-stats">
-            <div className="hero-stat"><b><span className="sr-only">{PROJECT_STATS.sources}</span><CountUp value={PROJECT_STATS.sources} /></b><span>条全网博主资源</span></div>
-            <div className="hero-stat"><b><span className="sr-only">{PROJECT_STATS.laws}</span><CountUp value={PROJECT_STATS.laws} /></b><span>条穿搭法则</span></div>
-            <div className="hero-stat"><b><span className="sr-only">{PROJECT_STATS.items}</span><CountUp value={PROJECT_STATS.items} /></b><span>件可试穿单品</span></div>
-            <div className="hero-stat"><b><span className="sr-only">{PROJECT_STATS.presets}</span><CountUp value={PROJECT_STATS.presets} /></b><span>套一键造型</span></div>
+          <div className="hero-copy">
+            <h1><span className="hero-line"><span className="hero-line-inner">穿得好看，</span></span><span className="hero-line"><span className="hero-line-inner"><em>是可以学的</em>。</span></span></h1>
+            <p className="sub">选好体型、季节和场合，看看适合你的三套搭配。也可以从自己的一件上衣出发，在试衣间里换条裤子、换双鞋，比较穿上身的效果。</p>
+            <div className="hero-actions">
+              <a href="#planner">查看个人方案 <span aria-hidden="true">↓</span></a>
+              <a href="#studio">进入 3D 试衣间</a>
+              <a href="#color">照片配色</a>
+            </div>
+            <div className="hero-stats">
+              {[
+                [PROJECT_STATS.sources, '博主资源', 'sources'],
+                [PROJECT_STATS.laws, '穿搭法则', 'laws'],
+                [PROJECT_STATS.items, '试穿单品', 'studio'],
+                [PROJECT_STATS.presets, '预设造型', 'studio'],
+              ].map(([count, label, id]) => (
+                <a className="hero-stat" key={label} href={'#' + id}>
+                  <b><span className="sr-only">{count}</span><CountUp value={count} /></b>
+                  <span>{label}</span>
+                </a>
+              ))}
+            </div>
           </div>
+          <CoverLooks onTry={tryRecommendedLook} />
         </header>
 
         <section className="section" id="planner">
@@ -400,7 +290,7 @@ export default function App() {
         <section className="section" id="wardrobe">
           <div className="sec-head" data-reveal>
             <span className="no">02</span><h2>我的衣橱</h2>
-            <span className="desc">录入你自己的单品 · 推荐与智能替换将优先使用它们 · 反馈越多越准</span>
+            <span className="desc">拍照识别或手动录入 · 推荐优先使用你已有的单品</span>
           </div>
           <div data-reveal style={{ '--reveal-i': 1 }}>
             <WardrobeSection
@@ -462,23 +352,39 @@ export default function App() {
         <section className="section" id="studio">
           <div className="sec-head" data-reveal>
             <span className="no">06</span><h2>3D 试衣间</h2>
-            <span className="desc">拖动旋转 · 点击右侧衣柜换装 · 滚轮留给页面滚动</span>
+            <span className="desc">拖动旋转 · 切换版型 · 对照真人穿搭</span>
           </div>
           <div className="studio">
             <div className="stage-wrap">
-              <div className="stage">
-                <LazyStudio outfit={outfit} autoRotate={autoRotate} profile={profile} />
-                <span className="stage-badge"><IconMouse /> 左键拖动旋转 · {describeBodyProfile(profile)}</span>
+              <StudioReference outfit={outfit} onTry={tryRecommendedLook}>
+                <LazyStudio fitPreview={fitPreview} view={view} outfit={outfit} autoRotate={autoRotate} profile={profile} />
+                <span className="stage-badge"><IconMouse /> {describeBodyProfile(profile)}</span>
+                <div className="studio-views" role="group" aria-label="试穿视角">
+                  {[['正面',0],['侧面',Math.PI/2],['背面',Math.PI]].map(([label,angle]) =>
+                    <button key={label} type="button" onClick={() => chooseAngle(angle)}>{label}</button>)}
+                  <button type="button" aria-pressed={view.close} onClick={() => chooseAngle(view.angle,!view.close)}>
+                    {view.close ? '全身' : '近看'}
+                  </button>
+                </div>
                 <div className="stage-tools">
                   <button
                     type="button"
+                    disabled={reducedMotion}
+                    title={reducedMotion ? '系统已开启减少动态效果，可手动拖动或切换角度。' : undefined}
                     className={`tool-btn ${autoRotate ? 'on' : ''}`}
-                    aria-pressed={autoRotate}
+                    aria-pressed={!reducedMotion && autoRotate}
                     onClick={() => setAutoRotate((v) => !v)}
                   >
-                    {autoRotate ? <><IconPause /> 停止旋转</> : <><IconPlay /> 自动旋转</>}
+                    {reducedMotion ? '已减少动效' : autoRotate ? <><IconPause /> 停止旋转</> : <><IconPlay /> 自动旋转</>}
                   </button>
                 </div>
+              </StudioReference>
+              <div className="cut-preview" role="group" aria-label="版型预览">
+                <span>版型预览</span>
+                {[['','原款'],['slim','修身'],['regular','常规'],['relaxed','宽松']].map(([value,label]) =>
+                  <button type="button" key={label} aria-pressed={fitPreview === value}
+                    onClick={() => setFitPreview(value)}>{label}</button>)}
+                {fitPreview && <small>仅调整模型轮廓，不改变衣橱记录和评分。</small>}
               </div>
               <div className="outfit-now">
                 {current.map((c) => (
@@ -532,7 +438,7 @@ export default function App() {
           </div>
           {/* 契约 §2：当前这套的平面拼贴，导出走 Canvas 2D，不引依赖 */}
           <OutfitCollage
-            outfits={[{ name: '当前造型', outfit, score: advice?.score?.total ?? null }]}
+            outfits={collageLooks}
             preset="auto"
           />
         </section>
@@ -553,7 +459,7 @@ export default function App() {
               <span className="no">08</span><h2>穿搭建议</h2>
               <span className="desc">随你身上的搭配实时变化 · 点击"试试这件"直接上身</span>
             </div>
-            <AdvicePanel outfit={outfit} setOutfit={setOutfit} />
+            <AdvicePanel advice={advice} outfit={outfit} setOutfit={setOutfit} />
           </div>
         </section>
 
@@ -601,7 +507,12 @@ export default function App() {
       <footer>
         <div className="foot-inner">
           <span>型格 STYLE LAB · 一个用爱发电的男士穿搭知识库。建议内容整理自公开网络视频与帖子，版权归原作者所有。</span>
-          <span>Built with React + Three.js · 2026-09</span>
+          <details className="asset-credits">
+            <summary>真人照片与分类模型来源</summary>
+            <p>真人参考图来自 <a href="https://www.pexels.com/license/" target="_blank" rel="noopener noreferrer">Pexels</a>。每张原图和摄影师署名见穿搭图册。</p>
+            <p>衣物分类模型使用 <a href="https://github.com/zalandoresearch/fashion-mnist" target="_blank" rel="noopener noreferrer">Zalando Fashion-MNIST</a> 训练。识别结果仅供录入参考。</p>
+            <pre>{fashionLicense}</pre>
+          </details>
         </div>
       </footer>
     </>

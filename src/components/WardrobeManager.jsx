@@ -21,7 +21,9 @@ import {
   SORT_OPTIONS,
   STATUS_LABELS,
 } from '../data/wardrobe.js'
+import { PhotoIntake } from './PhotoIntake'
 import { useWardrobe } from '../hooks/useWardrobe.js'
+import { PERSONAL_MESHES, personalMesh } from '../data/catalog.js'
 import '../styles/wardrobe.css'
 
 const EMPTY_FORM = {
@@ -52,7 +54,7 @@ const toInput = (form) => ({
   formality: Number(form.formality),
   warmth: Number(form.warmth),
   fit: form.fit,
-  mesh: form.mesh,
+  mesh: personalMesh(form),
   notes: form.notes,
   tags: form.tags.split(/[,，]/).map((t) => t.trim()).filter(Boolean),
 })
@@ -90,7 +92,41 @@ function WardrobeManagerView({ wardrobe, onTry }) {
   const [editingId, setEditingId] = useState(null)
   const [filters, setFilters] = useState({ status: 'all', category: 'all', family: 'all', photo: 'all', q: '', sort: 'recent' })
   const [confirmId, setConfirmId] = useState(null)
-  const fileRef = useRef(null)
+  const [photo, setPhoto] = useState(null)
+  const [scanning, setScanning] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [scanId, setScanId] = useState(0)
+  const photoDraft = useRef(null)
+  const formRef = useRef(form)
+  formRef.current = form
+
+  const clearScan = useCallback(() => {
+    setPhoto(null)
+    setScanning(false)
+    photoDraft.current = null
+    setScanId(id => id + 1)
+  }, [])
+
+  // Undo only the values still owned by the scanner. Keep later manual corrections.
+  const acceptDraft = useCallback((fields) => {
+    const current = formRef.current
+    const draft = photoDraft.current || { initial: current, applied: {} }
+    const patch = { ...fields }
+    if (current.name && current.name !== draft.applied.name) delete patch.name
+    draft.applied = { ...draft.applied, ...patch }
+    photoDraft.current = draft
+    setForm(prev => ({ ...prev, ...patch }))
+    return () => {
+      photoDraft.current = null
+      setForm(prev => {
+        const next = { ...prev }
+        for (const [key,value] of Object.entries(draft.applied)) {
+          if (prev[key] === value) next[key] = draft.initial[key]
+        }
+        return next
+      })
+    }
+  }, [])
 
   const visible = useMemo(() => wardrobe.query(filters), [wardrobe, filters])
   const editing = editingId ? wardrobe.byId(editingId) : null
@@ -101,30 +137,34 @@ function WardrobeManagerView({ wardrobe, onTry }) {
   const resetForm = useCallback(() => {
     setForm(EMPTY_FORM)
     setEditingId(null)
-    if (fileRef.current) fileRef.current.value = ''
-  }, [])
+    clearScan()
+  }, [clearScan])
+
+  useEffect(() => {
+    if (editingId && !editing) resetForm()
+  }, [editingId, editing, resetForm])
 
   const startEdit = useCallback((item) => {
     setForm(toForm(item))
     setEditingId(item.id)
-    if (fileRef.current) fileRef.current.value = ''
-  }, [])
+    clearScan()
+  }, [clearScan])
 
-  const submit = useCallback((event) => {
+  const submit = async (event) => {
     event.preventDefault()
+    if (saving || scanning) return
     const input = toInput(form)
     if (!input.name) return
-    if (editingId) wardrobe.update(editingId, input)
-    else wardrobe.create(input)
-    resetForm()
-  }, [editingId, form, resetForm, wardrobe])
-
-  const upload = useCallback(async (event) => {
-    const file = event.target.files && event.target.files[0]
-    if (!file || !editingId) return
-    await wardrobe.savePhoto(editingId, file)
-    if (fileRef.current) fileRef.current.value = ''
-  }, [editingId, wardrobe])
+    const item = editingId ? wardrobe.update(editingId, input) : wardrobe.create(input)
+    if (!item) return
+    setSaving(true)
+    try {
+      if (photo) await wardrobe.savePhoto(item.id, photo)
+      resetForm()
+    } finally {
+      setSaving(false)
+    }
+  }
 
   const removeItem = useCallback((id) => {
     wardrobe.remove(id)
@@ -155,17 +195,27 @@ function WardrobeManagerView({ wardrobe, onTry }) {
         {summary.mostWorn && <span className="wd-stat wd-stat-hint">最常穿：{summary.mostWorn.name}（{summary.mostWorn.wearCount} 次）</span>}
       </div>
 
-      <form className="wd-form" onSubmit={submit}>
+      <form className="wd-form" onSubmit={submit} inert={saving}>
         <h3 className="wd-form-head">{editing ? `编辑：${editing.name}` : '添加一件单品'}</h3>
-        <div className="wd-grid">
+        <PhotoIntake key={scanId} editing={!!editingId} onDraft={acceptDraft} selected={form}
+          onFile={setPhoto} onBusy={setScanning} />
+        <fieldset className="wd-grid" disabled={saving || scanning}>
           <label className="wd-field wd-field-wide">
             <span>名称</span>
             <input value={form.name} maxLength={40} required onChange={(e) => patch('name', e.target.value)} placeholder="例如：藏青亚麻衬衫" />
           </label>
           <label className="wd-field">
             <span>分类</span>
-            <select value={form.category} onChange={(e) => patch('category', e.target.value)}>
+            <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value, mesh: '' })}>
               {ITEM_CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
+            </select>
+          </label>
+          <label className="wd-field">
+            <span>3D 试穿款式</span>
+            <select value={personalMesh(form)} onChange={(e) => patch('mesh', e.target.value)}>
+              {Object.entries(PERSONAL_MESHES[form.category]).map(([mesh, label]) => (
+                <option value={mesh} key={mesh}>{label}</option>
+              ))}
             </select>
           </label>
           <label className="wd-field">
@@ -203,10 +253,6 @@ function WardrobeManagerView({ wardrobe, onTry }) {
               {ITEM_FITS.map((f) => <option key={f} value={f}>{FIT_LABELS[f]}</option>)}
             </select>
           </label>
-          <label className="wd-field">
-            <span>图片</span>
-            <input ref={fileRef} type="file" accept="image/*" disabled={!editing} onChange={upload} />
-          </label>
           <label className="wd-field wd-field-wide">
             <span>标签（逗号分隔）</span>
             <input value={form.tags} onChange={(e) => patch('tags', e.target.value)} placeholder="通勤, 夏季" />
@@ -215,9 +261,9 @@ function WardrobeManagerView({ wardrobe, onTry }) {
             <span>备注</span>
             <textarea rows={2} value={form.notes} onChange={(e) => patch('notes', e.target.value)} placeholder="版型偏大、袖长偏短……" />
           </label>
-        </div>
+        </fieldset>
         <div className="wd-form-actions">
-          <button type="submit" className="wd-btn wd-btn-primary">{editing ? '保存修改' : '添加到衣橱'}</button>
+          <button type="submit" disabled={scanning || saving} className="wd-btn wd-btn-primary">{editing ? '保存修改' : '添加到衣橱'}</button>
           {editing && <button type="button" className="wd-btn" onClick={resetForm}>取消编辑</button>}
           {editing && editing.photoId && (
             <button type="button" className="wd-btn" onClick={() => wardrobe.removePhoto(editing.id)}>删除照片</button>
@@ -225,7 +271,7 @@ function WardrobeManagerView({ wardrobe, onTry }) {
           {editing && (
             <PhotoThumb wardrobe={wardrobe} item={editing} className="wd-thumb-inline" />
           )}
-          {!editing && <span className="wd-hint">先保存单品，再回来给它加照片。</span>}
+          {saving && <span className="wd-hint" role="status">正在保存…</span>}
         </div>
       </form>
 
@@ -306,7 +352,7 @@ function WardrobeManagerView({ wardrobe, onTry }) {
                     标为{STATUS_LABELS[s]}
                   </button>
                 ))}
-                <button type="button" className="wd-btn" onClick={() => startEdit(item)}>编辑</button>
+                <button type="button" className="wd-btn" disabled={saving} onClick={() => startEdit(item)}>编辑</button>
                 {typeof onTry === 'function' && (
                   <button type="button" className="wd-btn" onClick={() => onTry(item)}>试穿</button>
                 )}

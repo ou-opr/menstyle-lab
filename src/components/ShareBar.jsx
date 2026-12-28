@@ -123,7 +123,10 @@ export function ShareBar({ outfit, onApply, wardrobe, looks, onAddLook, onDelete
       flash('warn', '当前是本地打开（file://），复制链接只会得到本机路径、别人打不开。请改用「复制文案」或「导出图片」分享')
       return
     }
-    const url = typeof window !== 'undefined' ? window.location.href : hash
+    // 桌面版使用仅在应用内可见的来源。对外分享使用同一仓库的公开 Pages 入口。
+    const url = window.location.origin === 'https://stylelab.localhost'
+      ? 'https://ou-opr.github.io/menstyle-lab/' + hash
+      : window.location.href
     const done = await copyToClipboard(url)
     flash(done ? 'ok' : 'error', done ? '已复制分享链接 ✓' : '复制失败：请手动复制地址栏链接')
   }

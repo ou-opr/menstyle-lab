@@ -1,5 +1,3 @@
-import { useMemo } from 'react'
-import { getAdvice } from '../data/advice'
 import { byId, TOPS, OUTERS, BOTTOMS, SHOES, ACCS } from '../data/catalog'
 import { SOURCES } from '../data/sources'
 import { IconAlert, IconLightbulb, IconScissors } from './icons'
@@ -42,8 +40,8 @@ function Card({ title, warn, children }) {
   )
 }
 
-export function AdvicePanel({ outfit, setOutfit }) {
-  const adv = useMemo(() => getAdvice(outfit), [outfit])
+export function AdvicePanel({ outfit, setOutfit, advice: adv }) {
+  if (!adv) return <p role="status">暂时无法计算建议，请换一套造型再试。</p>
 
   const apply = (id) => {
     if (id.startsWith('b-')) setOutfit((o) => ({ ...o, bottom: id }))

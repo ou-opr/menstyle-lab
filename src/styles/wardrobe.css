@@ -402,3 +402,29 @@
     animation: none !important;
   }
 }
+.wd-grid { min-inline-size: 0; border: 0; }
+.wd-intake {
+  border-radius: var(--wd-radius); padding: 14px; background: var(--bg);
+  border: 1px dashed var(--line); display: grid; gap: 10px;
+  color: var(--ink2); font-size: 13px;
+}
+.wd-intake.is-drag { border-color: var(--accent); background: var(--accent-soft); }
+.wd-pick, .wd-options, .wd-retain { display: flex; align-items: center; gap: 10px; }
+.wd-pick, .wd-options { flex-wrap: wrap; }
+.wd-pick > div:first-of-type { flex: 1 1 180px; }
+.wd-pick > svg { width: 26px; height: 26px; color: var(--accent); }
+.wd-pick b { font-size: 15px; color: var(--ink); }
+.wd-pick p { margin: 3px 0 0; }
+.wd-pick > img { background: var(--card); width: 82px; height: 100px; object-fit: contain; border-radius: 8px; }
+.wd-options [aria-pressed=true] {
+  background: var(--th-strong-bg); color: var(--th-on-strong);
+}
+.wd-options .wd-btn { display: inline-flex; gap: 6px; align-items: center; }
+.wd-retain { font-size: 12px; cursor: pointer; }
+.wd-retain input { accent-color: var(--accent); }
+
+.wd-pick-actions { display: flex; gap: 8px; }
+.wd-pick-actions .wd-camera { display: none; }
+@media (pointer: coarse), (max-width: 720px) {
+  .wd-pick-actions .wd-camera { display: inline-flex; align-items: center; }
+}

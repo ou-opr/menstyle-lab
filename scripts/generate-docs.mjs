@@ -43,7 +43,8 @@ const buildSummary = (generatedAt) => {
     .join('\n')
   return `# 调研数据汇总（自动生成）
 
-生成日期：${generatedAt}  
+生成日期：${generatedAt}
+
 最近链接实测：${lastVerified}
 
 ## 总量

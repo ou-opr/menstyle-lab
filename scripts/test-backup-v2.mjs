@@ -11,6 +11,11 @@
 //
 // 本脚本不依赖浏览器：localStorage 用内存假对象注入。
 import assert from 'node:assert/strict'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { useCalendar } from '../src/hooks/useCalendar.js'
+import { useWardrobe } from '../src/hooks/useWardrobe.js'
+import { useDaily } from '../src/hooks/useDaily.js'
 import {
   BACKUP_SCHEMA,
   BACKUP_VERSION,
@@ -61,6 +66,24 @@ const entry = (over = {}) => ({
 })
 
 const calendar = (entries) => ({ version: 1, entries })
+
+check('三个界面模块首次渲染从同一份注入存储读取，逐条修复且不覆盖原文', () => {
+  const storage = fakeStorage({
+    [STORAGE_KEYS.daily]: JSON.stringify(daily()),
+    [STORAGE_KEYS.calendar]: JSON.stringify(calendar([entry(), { id: 'bad' }])),
+    [STORAGE_KEYS.wardrobe]: JSON.stringify({ version: 1, items: [{ name: '白衬衫', category: 'tops' }] }),
+  })
+  const before = storage._dump()
+  function Snapshot() {
+    const conditions = useDaily({ storage })
+    const diary = useCalendar({ storage })
+    const wardrobe = useWardrobe({ storage })
+    assert.ok(diary.warnings.length > 0)
+    return [conditions.state.city, diary.entries.length, diary.entries[0].id, wardrobe.items[0].name].join('/')
+  }
+  assert.equal(renderToStaticMarkup(createElement(Snapshot)), '上海/1/c-1/白衬衫')
+  assert.deepEqual(storage._dump(), before)
+})
 
 /** 造一个 v1 包：data 里没有 daily / calendar。 */
 const v1Package = () => ({

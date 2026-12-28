@@ -51,6 +51,7 @@ export function Panel({ outfit, setOutfit }) {
         <div className="preset-row" role="group" aria-label="一键造型预设">
           {PRESETS.map((p) => (
             <button key={p.id} className="preset-btn" title={p.desc}
+              aria-pressed={['top','outer','bottom','shoes'].every(k => p.outfit[k] === outfit[k]) && p.outfit.accs.length === outfit.accs.length && p.outfit.accs.every(id=>outfit.accs.includes(id))}
               aria-label={`${p.name}造型：${p.desc}`}
               onClick={() => setOutfit({ ...p.outfit, accs: [...p.outfit.accs] })}>
               {p.name}

@@ -1,12 +1,13 @@
 {
   "name": "menstyle-lab",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.5.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "validate": "node scripts/validate.mjs",
     "test:engine": "node scripts/test-engine.mjs",
+    "test:atelier": "node scripts/test-atelier.mjs",
     "test:wardrobe": "node scripts/test-wardrobe.mjs",
     "test:preferences": "node scripts/test-preferences.mjs",
     "test:backup": "node scripts/test-backup.mjs",
@@ -36,7 +37,7 @@
     "coverage:self-test": "node scripts/coverage.mjs --self-test",
     "hooks:install": "node scripts/install-hooks.mjs",
     "hooks:uninstall": "node scripts/install-hooks.mjs --uninstall",
-    "test": "npm run lint && npm run lint:self-test && npm run coverage:ui:self-test && npm run check:bundle:self-test && npm run validate && npm run test:engine && npm run test:wardrobe && npm run test:preferences && npm run test:backup && npm run test:backup2 && npm run test:daily && npm run test:calendar && npm run test:capsule && npm run test:bodyprofile && npm run test:looks && npm run test:outfitshape && npm run test:share && npm run test:sources && npm run test:collage && npm run test:colorlab",
+    "test": "npm run lint && npm run lint:self-test && npm run coverage:ui:self-test && npm run check:bundle:self-test && npm run validate && npm run test:engine && npm run test:wardrobe && npm run test:atelier && npm run test:preferences && npm run test:backup && npm run test:backup2 && npm run test:daily && npm run test:calendar && npm run test:capsule && npm run test:bodyprofile && npm run test:looks && npm run test:outfitshape && npm run test:share && npm run test:sources && npm run test:collage && npm run test:colorlab",
     "check:bundle": "node scripts/check-bundle.mjs",
     "check:bundle:self-test": "node scripts/check-bundle.mjs --self-test",
     "docs": "node scripts/generate-docs.mjs",
@@ -46,7 +47,9 @@
     "build": "vite build",
     "build:single": "vite build --mode single",
     "build:release": "npm run build:single && node scripts/release.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:windows": "npm run build:single && node desktop/windows/build.mjs",
+    "test:windows": "node desktop/windows/test.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",

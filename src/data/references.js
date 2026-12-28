@@ -6,6 +6,8 @@
 //
 // 纯函数、不依赖 React / storage，可被 Node 直接测试。
 
+import { PRESETS } from './catalog.js'
+
 const isPlainObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v)
 const asArray = (v) => (Array.isArray(v) ? v : [])
 
@@ -46,6 +48,18 @@ export function pruneCalendarRef(state, id) {
   return { state: { ...state, entries }, changed }
 }
 
+// 日历保留历史空槽，试穿和收藏则必须满足 isOutfit，否则单条失效会导致整份收藏无法加载。
+export function wearableOutfit(outfit, items) {
+  const valid = (id, category) => typeof id === 'string' && id &&
+    (!id.startsWith('u-') || !items || items.some((item) => item.id === id && item.category === category))
+  const next = { ...outfit }
+  for (const [slot, category] of Object.entries({ top: 'tops', outer: 'outers', bottom: 'bottoms', shoes: 'shoes' })) {
+    if (!valid(next[slot], category)) next[slot] = PRESETS[0].outfit[slot]
+  }
+  next.accs = asArray(outfit.accs).filter((id) => valid(id, 'accs'))
+  return next
+}
+
 /**
  * 清理收藏夹里对某个 id 的引用（收藏项形状是 { id, name, ts, outfit }）。
  * @returns {{looks:object[], changed:number}}
@@ -56,7 +70,7 @@ export function pruneLooksRef(looks, id) {
   const next = looks.map((look) => {
     if (!isPlainObject(look) || !outfitReferences(look.outfit, id)) return look
     changed++
-    return { ...look, outfit: stripIdFromOutfit(look.outfit, id) }
+    return { ...look, outfit: wearableOutfit(stripIdFromOutfit(look.outfit, id)) }
   })
   if (changed === 0) return { looks, changed: 0 }
   return { looks: next, changed }

@@ -24,7 +24,7 @@ const MODES = [
 ]
 
 const CONFIRM_WINDOW_MS = 6000
-const MAX_WARNINGS_SHOWN = 4
+const MAX_WARNINGS_SHOWN = 6
 
 /** 把 planImport / applyPlan 的 stats 翻成人话。stats 结构见 backup.js planImport。 */
 function summarize(stats) {
@@ -33,6 +33,11 @@ function summarize(stats) {
   if (stats.wardrobe) {
     lines.push(`衣橱：新增 ${stats.wardrobe.added} · 更新 ${stats.wardrobe.updated} · 保留 ${stats.wardrobe.kept}`)
   }
+  if (stats.calendar) {
+    const { added, updated, kept } = stats.calendar
+    lines.push('日历：新增 ' + added + ' · 更新 ' + updated + ' · 保留 ' + kept)
+  }
+  if (stats.daily) lines.push(stats.daily.written ? '今日条件：更新' : '今日条件：保留本地')
   if (stats.preferences) {
     lines.push(`偏好：反馈新增 ${stats.preferences.feedbackAdded} · 合并 ${stats.preferences.feedbackMerged} · 权重键 ${stats.preferences.weightKeys}`)
   }
@@ -84,23 +89,33 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
   const [status, setStatus] = useState({ kind: 'idle', text: '', lines: [] })
   const [busy, setBusy] = useState(false)
   const [confirmKey, setConfirmKey] = useState('')
-  const fileRef = useRef(null)
+  const rootRef = useRef(null)
+  const refreshId = useRef(0)
   const confirmTimer = useRef(0)
 
   const storageAvailable = !!storage
 
   /** 重新读一遍本地数据，用于「当前本地数据」概览。 */
-  const refreshLocal = useCallback(() => {
+  const refreshLocal = useCallback(async () => {
+    const id = ++refreshId.current
     try {
       const { backup, warnings } = collectBackup({ storage, appVersion })
-      setLocal({ counts: backup.data, warnings })
+      const photos = await imageStore?.countImages?.()
+      if (id === refreshId.current) setLocal({ counts: backup.data, photos, warnings })
     } catch (error) {
       console.warn('[DataManager] 读取本地数据概览失败：', error)
-      setLocal(null)
+      if (id === refreshId.current) setLocal({ counts: null })
     }
-  }, [storage, appVersion])
+  }, [storage, appVersion, imageStore])
 
-  useEffect(() => { refreshLocal() }, [refreshLocal])
+  // 接近数据管理区再读统计，避免首屏重复解析整份衣橱与日历。
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) refreshLocal()
+    }, { rootMargin: '200px' })
+    observer.observe(rootRef.current)
+    return () => observer.disconnect()
+  }, [refreshLocal])
 
   useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current) }, [])
 
@@ -141,7 +156,7 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
         return
       }
       const lines = [imageHint, ...(result.warnings || [])].filter(Boolean).slice(0, MAX_WARNINGS_SHOWN)
-      say('ok', `已导出 ${result.filename}（${Math.round(result.json.length / 1024)} KB）`, lines)
+      say(lines.length ? 'warn' : 'ok', `已导出 ${result.filename}（${(result.bytes / 1024).toFixed(1)} KB）`, lines)
     } catch (error) {
       // exportBackup 设计上不抛，这里是最后一道防线：宁可给出可见提示，也不要静默卡住。
       console.warn('[DataManager] 导出过程意外失败：', error)
@@ -161,6 +176,10 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
   const handlePickFile = useCallback(async (event) => {
     const file = event.target?.files?.[0]
     if (!file) return
+    // 重新选文件后，旧文件的覆盖确认必须失效。同一文件也允许再次选择。
+    event.target.value = ''
+    setConfirmKey('')
+    setPending(null)
     setBusy(true)
     try {
       const json = await file.text()
@@ -210,13 +229,13 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
         return
       }
       const lines = [
-        ...summarize(result.stats),
+        ...(result.warnings || []),
         ...(result.images && result.images.attempted > 0
           ? [`照片：导入 ${result.images.imported} / 跳过 ${result.images.skipped}`]
           : []),
-        ...(result.warnings || []),
+        ...summarize(result.stats),
       ].filter(Boolean).slice(0, MAX_WARNINGS_SHOWN)
-      say('ok', `导入完成（${mode === 'overwrite' ? '覆盖' : '合并'}模式）`, lines)
+      say(result.warnings?.length ? 'warn' : 'ok', `导入完成（${mode === 'overwrite' ? '覆盖' : '合并'}模式）`, lines)
       setPending(null)
       refreshLocal()
       // 导入直接改的是 localStorage，App 里已经挂载的那些 store 还握着旧数据。
@@ -237,23 +256,29 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
       return
     }
     if (!requireConfirm('reset')) {
-      say('warn', '重置会清空衣橱、偏好、收藏、主题偏好与全部照片，再点一次「确认重置」以继续')
+      say('warn', '重置会清空衣橱、偏好、收藏、今日条件、日历、主题和照片，再点一次「确认重置」以继续')
       return
     }
+    setBusy(true)
+    setPending(null)
     const result = resetAll(storage)
+    if (typeof onAfterImport === 'function') onAfterImport()
     if (!result.ok) {
       const detail = result.errors.map((e) => `${e.key}（${e.message}）`).join('；')
+      setBusy(false)
       say('error', '重置未完全成功', [detail])
       refreshLocal()
       return
     }
     // 照片存在 IndexedDB，不在 resetAll 清的那批 localStorage key 里。
     // 不一起清掉的话，用户看到「已回到首次访问」但几十 MB 照片还占着配额。
-    const notes = ['刷新页面即可回到「首次访问」状态。']
+    const notes = []
+    let photosCleared = false
     if (imageStore && typeof imageStore.clearImages === 'function') {
       try {
         const cleared = await imageStore.clearImages()
         if (cleared && cleared.ok) {
+          photosCleared = true
           if (cleared.removed > 0) notes.push(`已同时清空 ${cleared.removed} 张照片。`)
         } else {
           notes.push('照片仓库未能清空，可稍后再试或手动清理浏览器数据。')
@@ -265,9 +290,13 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
     } else {
       notes.push('（本次未接入照片仓库，照片不会被清空）')
     }
-    say('ok', '已清空本地数据', notes)
+    setBusy(false)
+    if (!photosCleared) {
+      say('warn', '已清空本地记录，照片可能仍然保留', notes)
+    } else {
+      say('ok', '已清空本地数据', notes)
+    }
     refreshLocal()
-    if (typeof onAfterImport === 'function') onAfterImport()
   }, [storageAvailable, storage, requireConfirm, say, refreshLocal, onAfterImport, imageStore])
 
   const handleReload = useCallback(() => {
@@ -283,7 +312,7 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
   const modeInfo = MODES.find((m) => m.key === mode)
 
   return (
-    <div className="dm" aria-label="数据管理">
+    <div ref={rootRef} className="dm" aria-label="数据管理">
       <div className="dm-head">
         <h3><IconDatabase /> 数据管理</h3>
         <span className="dm-sub">
@@ -310,17 +339,19 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
               <span>收藏 <b>{counts.looks?.length ?? 0}</b> 套</span>
               <span>偏好反馈 <b>{counts.preferences?.feedback?.length ?? 0}</b> 条</span>
               <span>主题 <b>{counts.theme || '未设置'}</b></span>
-              <span>照片 <b>{counts.images?.length ?? 0}</b> 张</span>
+              <span>日历 <b>{counts.calendar?.entries?.length ?? 0}</b> 条</span>
+              <span>照片 <b>{local.photos ?? '—'}</b> 张</span>
             </>
-          ) : '暂时读不到本地数据'}
+          ) : local ? '暂时读不到本地数据' : '正在读取本地数据…'}
         </p>
+        {local?.warnings?.length > 0 && <p className="dm-banner" role="note">{local.warnings[0]}</p>}
       </div>
 
       {/* ---------------- 导出 ---------------- */}
       <div className="dm-block">
         <div className="dm-block-head">
           <span className="dm-block-title">① 导出备份</span>
-          <button type="button" className="dm-btn dm-btn-primary" onClick={handleExport} disabled={busy} aria-label="导出备份文件">
+          <button type="button" className="dm-btn dm-btn-primary" data-export-backup onClick={handleExport} disabled={busy} aria-label="导出备份文件">
             导出备份 JSON
           </button>
         </div>
@@ -333,7 +364,7 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
           <span className="dm-block-title">② 导入备份</span>
         </div>
 
-        <fieldset className="dm-fieldset">
+        <fieldset className="dm-fieldset" disabled={busy}>
           <legend className="dm-legend">冲突策略</legend>
           <div className="dm-modes">
             {MODES.map((m) => (
@@ -355,7 +386,6 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
 
         <div className="dm-file-row">
           <input
-            ref={fileRef}
             type="file"
             className="dm-file"
             accept="application/json,.json"
@@ -397,13 +427,13 @@ export function DataManager({ imageStore = null, appVersion = '', onAfterImport 
             type="button"
             className={`dm-btn ${confirmKey === 'reset' ? 'dm-btn-danger' : 'dm-btn-quiet'}`}
             onClick={handleReset}
-            disabled={!storageAvailable}
+            disabled={!storageAvailable || busy}
             aria-label={confirmKey === 'reset' ? '确认重置本地数据' : '重置本地数据'}
           >
             {confirmKey === 'reset' ? '确认重置（不可撤销）' : '重置'}
           </button>
         </div>
-        <p className="dm-note">清空衣橱、偏好、收藏与主题偏好，不影响系统单品目录。建议先导出备份。</p>
+        <p className="dm-note">清空衣橱、照片、偏好、收藏、今日条件、日历和主题，不影响系统单品目录。建议先导出备份。</p>
       </div>
 
       {/* ---------------- 状态 ---------------- */}

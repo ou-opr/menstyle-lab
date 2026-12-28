@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 320" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <title>白色短袖、深蓝直筒牛仔裤、小白鞋和银色腕表</title>
+  <defs>
+    <linearGradient id="paper" x2="1" y2="1">
+      <stop stop-color="#eee8dd"/><stop offset="1" stop-color="#d0c0a9"/>
+    </linearGradient>
+    <linearGradient id="denim" x2="1" y2=".15">
+      <stop stop-color="#223249"/><stop offset=".16" stop-color="#465973"/><stop offset=".52" stop-color="#344761"/><stop offset=".94" stop-color="#24354b"/><stop offset="1" stop-color="#415672"/>
+    </linearGradient>
+    <linearGradient id="cotton" x2=".82" y2="1">
+      <stop stop-color="#fffefb"/><stop offset=".49" stop-color="#faf9f2"/><stop offset=".88" stop-color="#e4e1d8"/><stop offset="1" stop-color="#f8f6ec"/>
+    </linearGradient>
+    <linearGradient id="steel">
+      <stop stop-color="#929699"/><stop offset=".28" stop-color="#f9fafb"/><stop offset=".52" stop-color="#9da4a9"/><stop offset=".72" stop-color="#eceeef"/><stop offset="1" stop-color="#70767a"/>
+    </linearGradient>
+    <pattern id="weave" width="3" height="3" patternUnits="userSpaceOnUse">
+      <path d="M-1 1 2-2M0 3 3 0M2 4 5 1" stroke="#fff" stroke-opacity=".13" stroke-width=".7"/>
+    </pattern>
+    <pattern id="links" width="22" height="6" patternUnits="userSpaceOnUse">
+      <rect width="22" height="6" fill="url(#steel)"/><path d="M0 0H22M6 0V6M16 0V6" stroke="#555a5f" stroke-width=".55"/>
+    </pattern>
+    <filter id="shadow" x="-30%" y="-30%" width="170%" height="180%">
+      <feDropShadow dx="3" dy="6" stdDeviation="5" flood-color="#493822" flood-opacity=".25"/>
+      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#382717" flood-opacity=".16"/>
+    </filter>
+    <path id="leg" d="M0 0Q80 7 148 0L158 91 146 195Q75 200 8 194L-2 85Z"/>
+    <g id="shoe" stroke="#b0aca2" stroke-width="1">
+      <path d="M5 44 8 15Q9 9 16 11L37 17Q49 19 63 4L73 6 77 17 111 36Q116 39 141 42 159 44 160 55L156 62H7Q3 55 5 44Z" fill="url(#cotton)"/>
+      <path d="M11 13Q38 29 65 5L57 17 33 26Z" fill="#c9c5b9"/>
+      <path d="M8 18Q20 19 29 31L39 54M8 23Q17 23 25 34L33 52M62 13Q56 22 65 28L99 48 106 37M113 39Q100 44 102 53M44 36 55 29 85 48" />
+      <path d="M77 14 68 21M83 19 75 26M90 23 82 30M97 27 89 34M104 31 96 38" stroke="#b9b5ac" stroke-width="4"/>
+      <path d="M77 13 68 20M83 18 75 25M90 22 82 29M97 26 89 33M104 30 96 37" stroke="#fffefb" stroke-width="2.6"/>
+      <path d="M4 48Q48 54 108 53 150 54 160 50L160 59Q154 67 125 67H9Q2 67 4 48Z" fill="#e5e1d6"/>
+      <path d="M7 52Q103 59 157 54" stroke="#fffefb" stroke-width="2"/>
+      <path d="M8 63H127Q152 63 158 58M10 56H30" stroke-dasharray="1 2"/>
+    </g>
+  </defs>
+  <path fill="url(#paper)" d="M0 0H560V320H0Z"/>
+  <path fill="#fff" opacity=".15" d="M0 0H405L75 320H0ZM460 0H490L160 320H130Z"/>
+  <!-- Folded jeans -->
+  <g transform="translate(296 21) rotate(8 74 100)" filter="url(#shadow)">
+    <use href="#leg" fill="url(#denim)"/><use href="#leg" fill="url(#weave)"/>
+    <path d="M1 16Q78 23 149 15M2 32 96 41 151 34M5 4 14 193M147 5 151 100 140 195" stroke="#172c43" stroke-width="3"/>
+    <path d="M2 12Q79 19 146 12M3 29 96 38 148 31M8 4 17 191M143 5 147 101 136 193" stroke="#c39764" stroke-dasharray="2 2"/>
+    <path d="M35 53H127L121 119 80 132 39 118Z" fill="url(#denim)" stroke="#223044" stroke-width="3"/>
+    <path d="M37 55H125L119 117 80 129 41 116ZM39 62H124M39 84Q70 86 80 98 90 86 122 84" stroke="#e1b074" stroke-dasharray="2 2"/>
+    <rect x="88" y="4" width="42" height="22" rx="1" fill="#b17c4d" stroke="#8f5b37"/>
+    <rect x="91" y="7" width="36" height="16" rx=".7" stroke="#d7b085" stroke-dasharray="2 2"/>
+    <path d="M21 0H30V24H21ZM70 3H80V26H70ZM133 1H142V24H133Z" fill="url(#denim)" stroke="#26374c"/>
+    <path d="M10 149Q83 156 149 146L146 196Q88 203 9 194Z" fill="url(#denim)" stroke="#22354e"/>
+    <path d="M13 155Q84 162 146 151M14 189Q82 195 140 190" stroke="#cea373" stroke-dasharray="2 2"/>
+  </g>
+  <!-- Crew neck tee -->
+  <g transform="translate(39 41) rotate(-9 133 113)" filter="url(#shadow)">
+    <path d="M99 0Q136 10 169 0L225 18 271 84 224 110 208 85 213 225Q148 235 55 225L61 85 45 110-2 84 42 18Z" fill="url(#cotton)"/>
+    <path d="M99 0Q108 33 135 33 160 33 169 0 134 11 99 0" fill="#d2cec6"/>
+    <path d="M99 0Q109 28 135 28 160 28 169 0" stroke="#eae8df" stroke-width="6"/>
+    <path d="M96 3Q104 34 135 34 163 34 172 3M44 19Q60 43 61 85M225 19Q208 44 208 85M4 78 49 103M221 103 266 78M57 218Q138 226 212 218" stroke="#c8c5ba" stroke-width="1.2"/>
+    <path d="M43 23Q51 43 60 82L74 102 61 91 66 179 56 220 61 85 45 110 32 102 51 75ZM206 79 212 215 193 179 202 198 197 101 170 131 198 89 192 92 212 62Z" fill="#918e82" opacity=".13"/>
+    <path d="M81 11 123 53 71 15ZM61 150 113 176 62 157ZM202 137 178 173 198 152ZM70 218 131 208 93 221Z" fill="#b4b1a7" opacity=".14"/>
+    <path d="M127 10H143V16H127Z" fill="#484a4a"/>
+    <path d="M6 75 50 100M218 100 263 75M58 215Q139 223 212 215" stroke="#d3d0c5" stroke-dasharray="1 2"/>
+  </g>
+  <!-- Steel watch and low tops -->
+  <g transform="translate(502 95) rotate(12)" filter="url(#shadow)">
+    <rect x="-11" y="-60" width="22" height="120" rx="3" fill="url(#links)"/>
+    <circle r="21" fill="url(#steel)" stroke="#8c9196"/><circle r="17" fill="#28323d" stroke="#e9e9eb"/>
+    <circle r="14" stroke="#e4dcca" stroke-width="2" stroke-dasharray="1 6.33"/>
+    <path d="M-7-5 0 0 9-8" stroke="#f3f2ec" stroke-width="1.8"/><path d="M0 0 3 12" stroke="#e89354"/>
+  </g>
+  <g filter="url(#shadow)">
+    <use href="#shoe" transform="translate(373 159) rotate(7)"/>
+    <use href="#shoe" transform="translate(308 216) rotate(-2) scale(1.19)"/>
+  </g>
+</svg>

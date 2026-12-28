@@ -118,6 +118,17 @@ async function main() {
   } = mod
 
   const { SOURCES, SOURCE_STATUS } = await import('../src/data/sources.js')
+  const { classifyLink } = await import('./link-status.mjs')
+  check('最终跳到登录、验证或错误页时，HTTP 200 也不显示已验证', () => {
+    const status = (path, code = 200) => classifyLink(code, 'https://example.org' + path)
+    assert.equal(status('/login?redirect=/post'), 'restricted')
+    assert.equal(status('/404?verifyMsg=required'), 'restricted')
+    assert.equal(status('/404'), 'invalid')
+    assert.equal(status('/post?return=/login/'), 'verified')
+    assert.equal(status('/post', 404), 'invalid')
+    assert.equal(status('/post', 429), 'restricted')
+    assert.equal(status('/post', 503), 'error')
+  })
   const { LINK_STATUS } = await import('../src/data/link-status.generated.js')
   const { HARDCODED_APPLY_IDS, getAdvice } = await import('../src/data/advice.js')
   const { findItem } = await import('../src/data/catalog.js')

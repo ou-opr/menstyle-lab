@@ -28,3 +28,6 @@ blob-report/
 # E2E 覆盖率原始数据（每次运行重建，体积可达几十 MB）
 coverage-e2e/
 
+# Windows 构建缓存和发布包
+/desktop/.cache/
+/release/

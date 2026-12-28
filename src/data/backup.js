@@ -479,6 +479,9 @@ export function mergePreferences(current, incoming) {
     if (!map.has(f.id)) order.push(f.id)
     map.set(f.id, f)
   }
+  // 重复合并同一批反馈时，不能再把整包权重加一遍。
+  const alreadyMerged = inc.feedback.length > 0 && inc.feedback.every((f) =>
+    JSON.stringify(map.get(f.id)) === JSON.stringify(f))
   for (const f of inc.feedback) {
     if (map.has(f.id)) stats.feedbackMerged++
     else { order.push(f.id); stats.feedbackAdded++ }
@@ -488,7 +491,7 @@ export function mergePreferences(current, incoming) {
   const weights = { itemIds: {}, colors: {}, formalities: {} }
   for (const bucket of Object.keys(weights)) {
     const a = isPlainObject(cur.weights?.[bucket]) ? cur.weights[bucket] : {}
-    const b = isPlainObject(inc.weights?.[bucket]) ? inc.weights[bucket] : {}
+    const b = !alreadyMerged && isPlainObject(inc.weights?.[bucket]) ? inc.weights[bucket] : {}
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
       const sum = (Number.isFinite(a[key]) ? a[key] : 0) + (Number.isFinite(b[key]) ? b[key] : 0)
       weights[bucket][key] = clampWeight(sum)
@@ -639,7 +642,7 @@ export function applyPlan(plan, storage) {
       snapshot.set(write.key, storage.getItem(write.key))
     } catch (error) {
       console.warn(`[backup] 快照 ${write.key} 失败：`, error)
-      snapshot.set(write.key, null)
+      return { ok: false, written: [], error, snapshotFailed: true, rolledBack: false }
     }
   }
   const written = []
@@ -652,7 +655,8 @@ export function applyPlan(plan, storage) {
   } catch (error) {
     console.warn('[backup] 写入失败，开始回滚：', error)
     const rollbackErrors = []
-    for (const [key, raw] of snapshot) {
+    for (const key of written.reverse()) {
+      const raw = snapshot.get(key)
       try {
         if (raw === null || raw === undefined) storage.removeItem(key)
         else storage.setItem(key, raw)
@@ -661,7 +665,7 @@ export function applyPlan(plan, storage) {
         console.warn(`[backup] 回滚 ${key} 失败：`, rollbackError)
       }
     }
-    return { ok: false, written: [], error, rolledBack: true, rollbackErrors }
+    return { ok: false, written: [], error, rolledBack: rollbackErrors.length === 0, rollbackErrors }
   }
 }
 
@@ -702,12 +706,19 @@ export function collectBackup({ storage = defaultStorage(), imageStore = null, a
   const warnings = []
   if (!storage) warnings.push('浏览器不支持或禁用了 localStorage，导出的包不含个人数据')
 
-  const wardrobe = sanitizeWardrobe(wardrobeRaw.value ?? { version: 1, items: [] }).value
-  const preferences = sanitizePreferences(preferencesRaw.value ?? { version: 1 }).value
-  const looks = sanitizeLooks(looksRaw.value ?? []).value
+  const collect = (raw, label, sanitize, fallback) => {
+    if (storage && !raw.ok) warnings.push(`${label}读取失败，备份中缺少这部分数据`)
+    if (raw.missing || !raw.ok) return fallback
+    const result = sanitize(raw.value)
+    warnings.push(...result.warnings)
+    return result.value ?? fallback
+  }
+  const wardrobe = collect(wardrobeRaw, '衣橱', sanitizeWardrobe, { version: 1, items: [] })
+  const preferences = collect(preferencesRaw, '偏好', sanitizePreferences, sanitizePreferences({}).value)
+  const looks = collect(looksRaw, '收藏', sanitizeLooks, [])
   const theme = typeof themeRaw === 'string' ? themeRaw : ''
-  const daily = dailyRaw.missing ? null : sanitizeDaily(dailyRaw.value).value
-  const calendar = calendarRaw.missing ? null : sanitizeCalendar(calendarRaw.value).value
+  const daily = collect(dailyRaw, '今日条件', sanitizeDaily, null)
+  const calendar = collect(calendarRaw, '日历', sanitizeCalendar, null)
 
   return {
     backup: {
@@ -735,27 +746,36 @@ export function backupFilename(date = new Date()) {
  * @returns {Promise<{ok:boolean, json?:string, filename?:string, backup?:object, warnings:string[], error?:Error}>}
  */
 export async function exportBackup({ storage = defaultStorage(), imageStore = null, appVersion = '', now = new Date() } = {}) {
-  const warnings = []
+  // 照片与结构化数据来自同一份快照，避免读照片期间衣橱变化造成错配。
+  const { backup, warnings } = collectBackup({ storage, imageStore, appVersion, now })
   let images = []
   if (imageStore && typeof imageStore.exportImages === 'function') {
     try {
-      const ids = collectBackup({ storage, now }).backup.data.wardrobe.items
+      const referenced = new Set(backup.data.wardrobe.items
         .map((item) => item.photoId)
-        .filter((id) => isNonEmptyString(id))
+        .filter((id) => isNonEmptyString(id)))
       // 记录被跳过的照片：exportImages 只在 console 里留痕，不收集就会让「备份成功」
       // 与「照片齐全」画等号——用户恢复后才发现某几件单品的照片不见了。
       const skipped = []
-      images = await imageStore.exportImages(ids.length ? ids : undefined, {
+      images = await imageStore.exportImages([...referenced], {
         onSkip: (info) => skipped.push(info),
       })
-      if (!Array.isArray(images)) images = []
+      const included = new Set()
+      images = sanitizeImages(images).value.filter(({ id }) => {
+        if (!referenced.has(id) || included.has(id)) return false
+        included.add(id)
+        return true
+      })
+      for (const id of referenced) {
+        if (!included.has(id) && !skipped.some((entry) => entry?.id === id)) skipped.push({ id })
+      }
       if (skipped.length) {
         const oversized = skipped.filter((item) => item && item.reason && item.reason.includes('上限')).length
         warnings.push(
           `有 ${skipped.length} 张照片未写入备份包` +
           (oversized === skipped.length
             ? '（单张编码后超过 4MB 上限，建议先在衣橱里重新上传小图）'
-            : '（过大或数据损坏，建议重新上传这些照片）'),
+            : '（缺失、过大或数据损坏，建议重新上传这些照片）'),
         )
       }
     } catch (error) {
@@ -769,8 +789,7 @@ export async function exportBackup({ storage = defaultStorage(), imageStore = nu
     warnings.push('当前没有照片仓库，备份包不含照片')
   }
 
-  const { backup, warnings: collectWarnings } = collectBackup({ storage, imageStore, appVersion, images, now })
-  warnings.push(...collectWarnings)
+  backup.data.images = images
   const json = JSON.stringify(backup, null, 2)
   // 体积提示：衣橱单品数没有上限，每张照片最多 ~1MB（base64 后约 1.33 倍），
   // 几十件带照片的衣橱就能做出几十 MB 的备份包。这里不阻断导出，只让用户知道
@@ -813,13 +832,13 @@ export async function importBackup(json, options = {}) {
     return { ok: false, code: 'no-storage', reason: '浏览器不可用或不支持 localStorage，无法导入（数据未被修改）' }
   }
 
-  const current = {
-    wardrobe: readJSON(storage, STORAGE_KEYS.wardrobe).value,
-    preferences: readJSON(storage, STORAGE_KEYS.preferences).value,
-    looks: readJSON(storage, STORAGE_KEYS.looks).value,
-    theme: readRawString(storage, STORAGE_KEYS.theme),
-    daily: readJSON(storage, STORAGE_KEYS.daily).value,
-    calendar: readJSON(storage, STORAGE_KEYS.calendar).value,
+  const current = { theme: readRawString(storage, STORAGE_KEYS.theme) }
+  for (const name of ['wardrobe', 'preferences', 'looks', 'daily', 'calendar']) {
+    const raw = readJSON(storage, STORAGE_KEYS[name])
+    if (!raw.ok && mode === 'merge' && checked.backup.data[name] != null) {
+      return { ok: false, code: 'read-failed', reason: `本地数据 ${name} 无法读取，不能合并。原数据已保留。` }
+    }
+    current[name] = raw.value
   }
   const plan = planImport(current, checked.backup, { mode })
 
@@ -832,7 +851,9 @@ export async function importBackup(json, options = {}) {
     return {
       ok: false,
       code: 'write-failed',
-      reason: `写入失败（${applied.error.message}），已回滚${applied.rolledBack ? '' : '（部分回滚失败）'}`,
+      reason: applied.snapshotFailed
+        ? '无法读取导入前的本地数据，未写入任何内容'
+        : `写入失败（${applied.error.message}），${applied.rolledBack ? '已回滚' : '部分回滚失败'}`,
       rolledBack: applied.rolledBack,
       rollbackErrors: applied.rollbackErrors || [],
     }

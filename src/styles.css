@@ -84,6 +84,9 @@
 :root {
   /* --- 亮色基准（骨架色 --bg/--bg2/--card/--line 视觉冻结，未改动；
          文字色与强调色为达成 WCAG 门槛已下调，见文件顶部实测表） --- */
+  --photo-shade: rgb(0 0 0 / .78);
+  --photo-overlay: rgb(0 0 0 / .68);
+  --photo-text: #ffffff;
   --bg: #f6f4ef;
   --bg2: #edeae2;
   --ink: #1b1c1e;               /* --ink/--bg 15.51:1 */
@@ -331,25 +334,56 @@ a[href] { overflow-wrap: anywhere; }
   max-width: 1280px; margin: 0 auto; padding: 0 var(--sp-6);
   height: 62px; display: flex; align-items: center; gap: var(--sp-6);
 }
-.logo { display: flex; align-items: baseline; gap: var(--sp-3); font-weight: 800; font-size: var(--fs-4); letter-spacing: 1px; }
+.logo { white-space: nowrap; flex: none; display: flex; align-items: baseline; gap: var(--sp-3); font-weight: 800; font-size: var(--fs-4); letter-spacing: 1px; }
 .logo .en { font-family: var(--serif); font-style: italic; color: var(--accent); font-size: var(--fs-2); letter-spacing: 0; }
-.nav-links { display: flex; gap: var(--sp-5); margin-left: auto; }
-.nav-links a { font-size: var(--fs-1); color: var(--ink2); padding: var(--sp-1) 0; border-bottom: 2px solid transparent; transition: all .15s; }
+.nav-links { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; gap: var(--sp-5); margin-left: auto; }
+.nav-links a { flex: none; white-space: nowrap; font-size: var(--fs-1); color: var(--ink2); padding: var(--sp-1) 0; border-bottom: 2px solid transparent; transition: all .15s; }
 .nav-links a:hover { color: var(--ink); border-color: var(--accent); }
 .nav-links a[aria-current='true'] { color: var(--ink); border-color: var(--accent); font-weight: 700; }
 
 /* ---------- Hero ---------- */
-.hero { max-width: 1280px; margin: 0 auto; padding: var(--sp-7) var(--sp-6) var(--sp-6); }
+.hero {
+  max-width: 1280px; margin: 0 auto; padding: var(--sp-7) var(--sp-6) var(--sp-6);
+  display: grid; grid-template-columns: 1.22fr 1fr; gap: clamp(28px, 5vw, 72px); align-items: center;
+}
 .hero h1 {
-  font-family: var(--serif);
-  font-size: clamp(var(--fs-8), 5vw, var(--fs-12));
-  line-height: 1.25; letter-spacing: 2px; font-weight: 700;
+  font-family: var(--serif); font-size: clamp(var(--fs-7), 4vw, var(--fs-12));
+  line-height: 1.25; letter-spacing: 1px; font-weight: 700;
 }
 .hero h1 em { color: var(--accent); font-style: normal; }
-.hero p.sub { margin-top: var(--sp-4); color: var(--ink2); font-size: var(--fs-2); max-width: 640px; }
-.hero-stats { display: flex; gap: var(--sp-6); margin-top: var(--sp-5); flex-wrap: wrap; }
-.hero-stat b { font-size: var(--fs-5); font-family: var(--serif); }
-.hero-stat span { display: block; color: var(--ink3); font-size: var(--fs-0); }
+.hero p.sub { margin-top: var(--sp-4); color: var(--ink2); font-size: var(--fs-2); max-width: 34em; text-wrap: pretty; }
+.hero-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-5); }
+.hero-actions a {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-3);
+  min-height: 46px; border-radius: 10px; padding: 0 var(--sp-4);
+  font-size: var(--fs-1); font-weight: 700; color: var(--ink); border: 1px solid var(--line);
+}
+.hero-actions a:first-child { background: var(--th-strong-bg); color: var(--th-on-strong); border-color: transparent; }
+.hero-actions a:last-child { border-color: transparent; color: var(--accent); padding-inline: var(--sp-2); }
+.hero-actions a:hover { border-color: var(--accent); }
+.hero-stats { display: flex; margin-top: var(--sp-6); gap: clamp(24px, 4vw, 52px); }
+.hero-stat { display: flex; flex-direction: column; color: var(--ink); }
+.hero-stat b { font-size: var(--fs-5); font-family: var(--serif); line-height: 1.35; }
+.hero-stat > span { color: var(--ink2); font-size: var(--fs-0); }
+.hero-stat:hover b, .hero-stat:hover > span { color: var(--accent); }
+@media (max-width: 960px) {
+  .hero { grid-template-columns: 1.15fr 1fr; gap: var(--sp-5); }
+  .hero p.sub { font-size: var(--fs-1); }
+  .hero-actions { gap: var(--sp-2); }
+  .hero-actions a { padding-inline: var(--sp-3); gap: var(--sp-1); }
+  .hero-stats { margin-top: var(--sp-5); }
+}
+@media (max-width: 760px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .hero-stats { justify-content: space-between; gap: var(--sp-2); max-width: 420px; }
+  .hero-actions { justify-content: flex-start; margin-top: var(--sp-4); }
+}
+@media (max-width: 380px) {
+  .hero-actions { gap: var(--sp-1); }
+  .hero-actions a, .hero-actions a:last-child { padding-inline: var(--sp-1); font-size: 13px; }
+  .hero-caption { font-size: 13px; }
+  .hero-actions a:first-child span { display: none; }
+}
 
 /* ---------- 区块通用 ---------- */
 .section { max-width: 1280px; margin: 0 auto; padding: var(--sp-7) var(--sp-6); }
@@ -394,7 +428,9 @@ a[href] { overflow-wrap: anywhere; }
 .rec-score small { color: var(--ink3); font-size: var(--fs-0); }
 .recommendation-card > h3 { font-family: var(--serif); font-size: var(--fs-4); margin-top: var(--sp-1); }
 .recommendation-card > h3 em { display: block; color: var(--ink3); font: normal var(--fs-0) var(--sans); margin-top: 1px; }
-.rec-items { color: var(--ink2); font-size: var(--fs-0); line-height: 1.55; min-height: 58px; margin: var(--sp-3) 0 var(--sp-3); overflow-wrap: anywhere; }
+.rec-palette { display: flex; gap: 3px; margin-top: var(--sp-4); height: 15px; border-radius: 5px; overflow: hidden; }
+.rec-palette i { flex: 1; box-shadow: inset 0 0 0 1px var(--th-shadow-sm); }
+.rec-items { color: var(--ink2); font-size: 13px; line-height: 1.65; min-height: 44px; margin: var(--sp-2) 0 var(--sp-3); overflow-wrap: anywhere; }
 .rec-block { border-top: 1px dashed var(--line); padding-top: var(--sp-3); margin-top: var(--sp-1); }
 .rec-block > b, .rec-sources > b { font-size: var(--fs-0); }
 .rec-block ul { padding-left: var(--sp-4); margin-top: var(--sp-1); }
@@ -597,25 +633,19 @@ footer { border-top: 1px solid var(--line); margin-top: var(--sp-6); }
   .hero { padding: var(--sp-7) var(--sp-5) var(--sp-5); }
 }
 
-@media (max-width: 640px) {
-  /* 锚点避让：本断点导航真实高度由浏览器实测回填（500×849 视口 .nav≈106px，
-     两行内容；--nav-h 驱动 html 的 scroll-padding-top，随换行自动一致）。 */
+@media (max-width: 1250px) {
   :root { --nav-h: 106px; }
-  /* 手机上原本直接 display:none 掉导航，结果是十节内容只能一路滚，跳不过去。
-     改成 logo/主题按钮留一行、链接折下去做横向可滑的一条（纯 CSS，不需要 JS 菜单）。 */
-  .nav-inner { flex-wrap: wrap; height: auto; padding-top: var(--sp-2); padding-bottom: var(--sp-2); gap: 0 var(--sp-3); }
+  .nav-inner {
+    flex-wrap: wrap; height: auto; justify-content: space-between;
+    padding-block: var(--sp-2) 0; gap: 0 var(--sp-3);
+  }
   .nav-links {
-    order: 3;
-    flex: 1 1 100%;
-    margin-left: 0;
-    gap: var(--sp-4) !important;
-    overflow-x: auto;
-    padding: var(--sp-2) 0 2px;
-    scrollbar-width: none;
+    order: 3; flex: 1 1 100%; margin-left: 0; gap: var(--sp-5);
+    padding-block: var(--sp-1) 0;
   }
   .nav-links::-webkit-scrollbar { display: none; }
   /* 横滑提示：两端渐隐遮罩。mask 只影响绘制、不参与命中测试，不会挡住点击；
-     由 App.jsx 依据 overflowX/scrollLeft/clientWidth 挂 nav-can-left / nav-can-right。 */
+     由 SiteNavigation 依据 scrollLeft/clientWidth 挂 nav-can-left / nav-can-right。 */
   .nav-links.nav-can-left {
     -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 100%);
     mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 100%);
@@ -628,7 +658,10 @@ footer { border-top: 1px solid var(--line); margin-top: var(--sp-6); }
     -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%);
     mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 16px), transparent 100%);
   }
-  .nav-links a { white-space: nowrap; padding: var(--sp-2) 0; }
+  .nav-links a { padding: var(--sp-2) 0; }
+}
+
+@media (max-width: 640px) {
   .theme-toggle { margin-left: auto; }
   .recommendation-list { grid-template-columns: 1fr; }
   .laws-grid, .src-grid, .advice-grid { grid-template-columns: 1fr; }
@@ -636,13 +669,12 @@ footer { border-top: 1px solid var(--line); margin-top: var(--sp-6); }
   .hero, .section { padding-left: var(--sp-4); padding-right: var(--sp-4); }
   .stage-fallback { padding: var(--sp-6) var(--sp-5); }
   .stage-fallback-icon { font-size: var(--fs-8); }
-  .hero-stats { gap: var(--sp-5); }
   .sec-head { flex-wrap: wrap; gap: var(--sp-2) var(--sp-3); }
 }
 
 /* 极小屏（320–400px）兜底：收紧内边距与舞台高度，杜绝横向滚动 */
 @media (max-width: 400px) {
-  .nav-inner { padding: var(--sp-2) var(--sp-4); height: auto; }
+  .nav-inner { padding: var(--sp-2) var(--sp-4) 0; }
   .hero { padding: var(--sp-6) var(--sp-4) var(--sp-5); }
   .section { padding: var(--sp-6) var(--sp-4); }
   .hero h1 { font-size: var(--fs-7); letter-spacing: 1px; }
@@ -721,7 +753,7 @@ footer { border-top: 1px solid var(--line); margin-top: var(--sp-6); }
   .tab, .preset-btn, .src-tab, .tool-btn { display: inline-flex; align-items: center; justify-content: center; }
   .item { min-height: 56px; }
   /* 导航项：撑高比撑宽更符合拇指操作，也不会让 10 个链接更难横滑。 */
-  .nav-links a { padding: var(--sp-3) 0; min-height: 44px; display: inline-flex; align-items: center; }
+  .nav-links a { padding: var(--sp-2) 0; min-height: 44px; display: inline-flex; align-items: center; }
 }
 
 /* 动效偏好：关掉平滑滚动（第 18 行 html{scroll-behavior:smooth} 在此失效）与过渡/动画 */
@@ -793,3 +825,25 @@ footer { border-top: 1px solid var(--line); margin-top: var(--sp-6); }
     --th-scroll-track: #15161a;
   }
 }
+
+/* Windows 桌面菜单 */
+.desktop-logo { border: 0; background: transparent; color: var(--ink); padding: 0; }
+.desktop-logo:hover { color: var(--accent); }
+.desktop-menu {
+  margin: auto; width: min(440px, 94vw); max-height: 90vh; padding: 0;
+  background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 18px;
+}
+.desktop-menu::backdrop { background: var(--photo-overlay); }
+.desktop-menu > div { padding: 24px; }
+.desktop-titlebar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.desktop-titlebar h2 { font-family: var(--serif); font-size: 24px; }
+.desktop-menu button {
+  display: flex; align-items: center; justify-content: space-between; min-height: 44px;
+  padding: 8px 12px; font-size: 15px; color: inherit; background: transparent;
+  border: none; border-radius: 9px;
+}
+.desktop-menu > div > button { width: 100%; }
+.desktop-titlebar button { font-size: 23px; }
+.desktop-menu button:hover { background: var(--bg2); }
+.desktop-menu kbd, .desktop-menu small { color: var(--ink3); font: 12px var(--sans); }
+.desktop-menu p { font-size: 13px; color: var(--ink2); border-top: 1px solid var(--line); padding-top: 12px; margin: 12px 0; }

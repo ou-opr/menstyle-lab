@@ -260,7 +260,12 @@ export function encodeCalendar(state) {
 }
 
 export function decodeCalendar(raw) {
-  return normalizeCalendar(raw)
+  if (typeof raw !== 'string') return normalizeCalendar(raw)
+  try {
+    return normalizeCalendar(JSON.parse(raw))
+  } catch (error) {
+    return { state: createCalendar(), warnings: ['本地日历数据损坏（不是合法 JSON），已按空日历启动'], error }
+  }
 }
 
 export function readCalendar(storage) {
@@ -273,14 +278,7 @@ export function readCalendar(storage) {
     return { state: createCalendar(), warnings: ['读取本地日历失败，已按空日历启动'], missing: false, error }
   }
   if (raw === null || raw === undefined) return { state: createCalendar(), warnings: [], missing: true, error: null }
-  let parsed
-  try {
-    parsed = JSON.parse(raw)
-  } catch (error) {
-    return { state: createCalendar(), warnings: ['本地日历数据损坏（不是合法 JSON），已按空日历启动'], missing: false, error }
-  }
-  const { state, warnings } = normalizeCalendar(parsed)
-  return { state, warnings, missing: false, error: null }
+  return { missing: false, error: null, ...decodeCalendar(raw) }
 }
 
 export function writeCalendar(storage, state) {

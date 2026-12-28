@@ -15,7 +15,7 @@ const isMode = (value) => THEME_MODES.includes(value)
 
 const hasWindow = () => typeof window !== 'undefined' && typeof document !== 'undefined'
 
-function readStoredMode() {
+export function readStoredMode() {
   if (!hasWindow()) return 'auto'
   try {
     const raw = window.localStorage.getItem(THEME_STORAGE_KEY)
@@ -71,8 +71,7 @@ export function initTheme() {
    只要这个组件被打包进来，主题在渲染前就已经确定，不会闪烁。 */
 if (hasWindow()) initTheme()
 
-export function ThemeToggle() {
-  const [mode, setMode] = useState(readStoredMode)
+export function ThemeToggle({ mode, setMode }) {
   const [prefersDark, setPrefersDark] = useState(systemPrefersDark)
 
   /* 系统主题变化的监听器：挂载一次，卸载时必定移除 */

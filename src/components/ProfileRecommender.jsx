@@ -1,5 +1,6 @@
+import { PhotoGuide } from './Lookbook'
 import { useMemo, useState } from 'react'
-import { byId, TOPS, OUTERS, BOTTOMS, SHOES, ACCS } from '../data/catalog'
+import { findItem } from '../data/catalog'
 import { PLATFORMS, SOURCES } from '../data/sources'
 import { PROFILE_OPTIONS, recommendOutfits } from '../data/recommendations'
 import { rankWithPersonalWardrobe } from '../data/personalRecommendations'
@@ -13,13 +14,9 @@ const FEEDBACK_BUTTONS = [
   { kind: 'worn', label: '穿过', Icon: IconCheck },
 ]
 
-const outfitNames = (outfit) => [
-  byId(TOPS, outfit.top)?.name,
-  outfit.outer === 'o-none' ? null : byId(OUTERS, outfit.outer)?.name,
-  byId(BOTTOMS, outfit.bottom)?.name,
-  byId(SHOES, outfit.shoes)?.name,
-  ...(Array.isArray(outfit.accs) ? outfit.accs.map((id) => byId(ACCS, id)?.name) : []),
-].filter(Boolean)
+const outfitItems = (outfit) => [
+  outfit.top, outfit.outer, outfit.bottom, outfit.shoes, ...outfit.accs,
+].filter((id) => id && id !== 'o-none').map(findItem).filter(Boolean)
 
 const sourceOf = (id) => SOURCES.find((item) => item.id === id)
 
@@ -42,6 +39,7 @@ export function ProfileRecommender({ onTry, wardrobe, preferences, profile: prof
   const [notice, setNotice] = useState('')
 
   const wardrobeState = wardrobe?.state
+  const hasOwnedItems = wardrobeState?.items?.some((item) => item.status === 'owned')
   const canFeedback = typeof preferences?.recordFeedback === 'function'
 
   // rankWithPersonalWardrobe 读的是**顶层**槽位（见 scripts/test-preferences.mjs 的调用形状），
@@ -78,8 +76,8 @@ export function ProfileRecommender({ onTry, wardrobe, preferences, profile: prof
       <form className="profile-form" onSubmit={submit}>
         <div className="profile-form-head">
           <span className="eyebrow">你的条件</span>
-          <h3>先告诉我，你要为谁、在什么时候穿</h3>
-          <p>系统会综合比例、体型、温度和场合，优先从你自己的衣橱里挑出最合适的三套。</p>
+          <h3>今天想怎么穿？</h3>
+          <p>选择身高、体型和穿衣场景，再生成三套搭配。{hasOwnedItems ? '优先搭配你已有的单品。' : '添加自己的衣服后，还能查看已有单品的占比。'}</p>
         </div>
 
         <label>
@@ -109,7 +107,7 @@ export function ProfileRecommender({ onTry, wardrobe, preferences, profile: prof
           </select>
         </label>
         <button className="generate-btn" type="submit">生成三套造型 →</button>
-        <small>评分是搭配优先级，不是对身材或个人风格的评价。</small>
+        <small>评分仅表示这套搭配与所选条件的匹配程度。</small>
         {!canFeedback && <small>加入个人衣橱后，推荐会优先使用你已有的单品。</small>}
       </form>
 
@@ -118,6 +116,7 @@ export function ProfileRecommender({ onTry, wardrobe, preferences, profile: prof
 
         {ranked.map((result, index) => {
           const outfit = outfitOf(result)
+          const pieces = outfitItems(outfit)
           const ownedRatio = Number.isFinite(result.ownedRatio) ? result.ownedRatio : null
           const missing = Array.isArray(result.missing) ? result.missing : []
           const delta = Number.isFinite(result.preferenceDelta) ? result.preferenceDelta : 0
@@ -125,14 +124,18 @@ export function ProfileRecommender({ onTry, wardrobe, preferences, profile: prof
 
           return (
             <article className="recommendation-card" key={result.id}>
+              <PhotoGuide id={result.id} outfit={outfit} onTry={onTry} />
               <div className="rec-topline">
                 <span className="rec-rank">方案 {index + 1}</span>
                 <span className="rec-score"><b>{score}</b><small>/100</small></span>
               </div>
               <h3>{result.name}<em>{result.mood}</em></h3>
-              <p className="rec-items">{outfitNames(outfit).join(' · ')}</p>
+              <div className="rec-palette" aria-hidden="true">
+                {pieces.map((item) => <i key={item.id} style={{ backgroundColor: item.hex }} title={item.name} />)}
+              </div>
+              <p className="rec-items">{pieces.map((item) => item.name).join(' · ')}</p>
 
-              {ownedRatio !== null && (
+              {hasOwnedItems && ownedRatio !== null && (
                 <div className="po-owned">
                   <span>已有占比 <b>{Math.round(ownedRatio * 100)}%</b></span>
                   <span className="po-owned-meter" aria-hidden="true">
@@ -142,7 +145,7 @@ export function ProfileRecommender({ onTry, wardrobe, preferences, profile: prof
                 </div>
               )}
 
-              {missing.length > 0 && (
+              {hasOwnedItems && missing.length > 0 && (
                 <p className="po-missing">
                   <b>建议补充</b>：{missing.map((entry) => entry.name).join('、')}
                 </p>

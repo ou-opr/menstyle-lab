@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 style-lab 的衬线标题字体子集。
+r"""生成 style-lab 的衬线标题字体子集。
 
 输出：
     src/assets/fonts/noto-serif-sc-subset.woff2      （wght 400）

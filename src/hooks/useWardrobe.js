@@ -7,7 +7,8 @@
 //
 // 本文件只负责「读一次 + 把纯函数结果写回去」，所有数据变换都在 src/data/wardrobe.js 里（可被 Node 单测）。
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useLocalStore } from './useLocalStore.js'
 import {
   WARDROBE_KEY,
   addItem,
@@ -16,7 +17,6 @@ import {
   decodeWardrobe,
   emptyWardrobe,
   findPersonalItem,
-  isStorageAvailable,
   queryItems,
   readWardrobe,
   recordWear,
@@ -29,11 +29,8 @@ import {
 } from '../data/wardrobe.js'
 import { deleteImage, getImageDataUrl, saveCompressedImage } from '../data/imageStore.js'
 
-/** 组件层读一次存储：结果与降级提示都留成初始化状态。 */
-function loadInitial() {
-  const { state, warnings, missing, error } = readWardrobe()
-  if (error) warnings.unshift('读取本地衣橱失败，已按空衣橱启动（本次改动仍可在页面内使用）')
-  return { state, warnings, missing }
+function orphanedPhoto(previous, next) {
+  return previous?.photoId && !next.items.some((item) => item.photoId === previous.photoId)
 }
 
 /**
@@ -42,81 +39,56 @@ function loadInitial() {
  */
 export function useWardrobe(options = {}) {
   const opts = options && typeof options === 'object' ? options : {}
-  const storageRef = useRef(opts.storage)
   const imageStoreRef = useRef(opts.imageStore)
   // 删除单品后的下游清理（日历 / 收藏夹）。用 ref 存放，避免它成为 useCallback 依赖
   // 而让 remove 每次渲染都换新身份。
   const onItemRemovedRef = useRef(opts.onItemRemoved)
   onItemRemovedRef.current = opts.onItemRemoved
-  const initialRef = useRef(null)
-  if (initialRef.current === null) initialRef.current = loadInitial()
+  const { state, stateRef, commit, reload, warnings, setWarnings, saveError, storageAvailable } =
+    useLocalStore(readWardrobe, writeWardrobe, opts.storage)
 
-  const [state, setState] = useState(() => initialRef.current.state)
-  const [warnings, setWarnings] = useState(() => initialRef.current.warnings)
-  const [saveError, setSaveError] = useState(null)
-  const [storageAvailable, setStorageAvailable] = useState(() => {
-    try {
-      return opts.storage !== undefined ? true : isStorageAvailable()
-    } catch (error) {
-      console.warn('[useWardrobe] 探测 localStorage 失败，按不可用处理：', error)
-      return false
-    }
-  })
   const mountedRef = useRef(true)
   useEffect(() => {
     mountedRef.current = true
     return () => { mountedRef.current = false }
   }, [])
 
-  // 写回：与 usePersistentState 同策略——写失败只降级为「本次会话内存态」并给出可见提示。
-  useEffect(() => {
-    const result = writeWardrobe(storageRef.current, state)
-    if (!mountedRef.current) return
-    if (!result.ok) {
-      setSaveError(result.error ? result.error.message : '浏览器不允许本地存储')
-      setStorageAvailable(false)
-    } else {
-      setSaveError(null)
-      setStorageAvailable(true)
-    }
-  }, [state])
-
   /** 统一出口：纯函数返回的 warnings/errors 都并入可见提示，绝不让错误静默。 */
   const applyResult = useCallback((result) => {
     const notes = [...(result.errors || []), ...(result.warnings || [])]
     if (notes.length) console.warn('[useWardrobe]', notes.join(' / '))
-    if (mountedRef.current) setWarnings((prev) => [...notes, ...prev].slice(0, 8))
+    if (notes.length) setWarnings((prev) => [...notes, ...prev].slice(0, 8))
     return result
-  }, [])
+  }, [setWarnings])
 
   const create = useCallback((input) => {
-    const result = addItem(state, input)
+    const result = addItem(stateRef.current, input)
     applyResult(result)
-    if (result.item) setState(result.state)
+    if (result.item) commit(result.state)
     return result.item
-  }, [applyResult, state])
+  }, [applyResult, commit, stateRef])
 
   const update = useCallback((id, patch) => {
-    const result = updateItem(state, id, patch)
+    const result = updateItem(stateRef.current, id, patch)
     applyResult(result)
-    if (result.item) setState(result.state)
+    if (result.item) commit(result.state)
     return result.item
-  }, [applyResult, state])
+  }, [applyResult, commit, stateRef])
 
   const remove = useCallback((id) => {
-    const existing = findPersonalItem(state, id)
-    const result = removeItem(state, id)
-    if (!result.removed) applyResult({ errors: [`找不到单品：${id}`], warnings: [] })
-    setState(result.state)
+    const existing = findPersonalItem(stateRef.current, id)
+    const result = removeItem(stateRef.current, id)
+    if (!result.removed) return false
+    const persisted = commit(result.state)
     // 照片是附属数据：删单品顺手清掉它的照片，避免 IndexedDB 里留下永远打不开的孤儿。
-    if (existing?.photoId) {
+    if (persisted && orphanedPhoto(existing, result.state)) {
       Promise.resolve(deleteImage(existing.photoId, { store: imageStoreRef.current })).catch((error) => {
         console.warn(`[useWardrobe] 清理照片 ${existing.photoId} 失败（可稍后在数据管理器重置）：`, error)
       })
     }
     // 日历与收藏夹里还留着这个 id 的引用。通知上层去清理，否则 UI 会把原始 UUID
     // 当成单品名显示出来，统计也会继续给它计数。
-    if (result.removed && typeof onItemRemovedRef.current === 'function') {
+    if (persisted && typeof onItemRemovedRef.current === 'function') {
       try {
         onItemRemovedRef.current(id)
       } catch (error) {
@@ -124,33 +96,29 @@ export function useWardrobe(options = {}) {
       }
     }
     return result.removed
-  }, [applyResult, state])
+  }, [commit, stateRef])
 
   const setStatus = useCallback((id, status) => {
-    const result = setItemStatus(state, id, status)
+    const result = setItemStatus(stateRef.current, id, status)
     applyResult(result)
-    if (result.item) setState(result.state)
+    if (result.item) commit(result.state)
     return result.item
-  }, [applyResult, state])
+  }, [applyResult, commit, stateRef])
 
   const wear = useCallback((id) => {
-    const result = recordWear(state, id)
+    const result = recordWear(stateRef.current, id)
     applyResult(result)
-    if (result.item) setState(result.state)
+    if (result.item) commit(result.state)
     return result.item
-  }, [applyResult, state])
+  }, [applyResult, commit, stateRef])
 
-  /**
-   * 一条造型里的多件个人单品一起记穿着。
-   * 必须走这个原语而不是循环调 wear：wear 读的是渲染期闭包里的 state，
-   * 循环中每次都从同一份旧 state 重算，一套造型 N 件最后只累加 1 次。
-   */
+  // 一次提交一套造型中所有个人单品的穿着次数。
   const wearMany = useCallback((ids) => {
-    const result = recordWearMany(state, ids)
+    const result = recordWearMany(stateRef.current, ids)
     applyResult(result)
-    if (result.items.length) setState(result.state)
+    if (result.items.length) commit(result.state)
     return result.items
-  }, [applyResult, state])
+  }, [applyResult, commit, stateRef])
 
   /** 保存一张照片并挂到单品上。压缩/写入失败返回 null（降级提示已并入 warnings）。 */
   const savePhoto = useCallback(async (id, file) => {
@@ -159,48 +127,57 @@ export function useWardrobe(options = {}) {
       applyResult({ errors: [`照片保存失败：${saved.error ? saved.error.message : '未知原因'}`], warnings: [] })
       return null
     }
-    const result = attachPhoto(state, id, saved.id)
+    // 压缩期间可能已编辑、删除单品或重置衣橱。只给最新快照挂照片。
+    const existing = findPersonalItem(stateRef.current, id)
+    if (!mountedRef.current || !existing) {
+      await deleteImage(saved.id, { store: imageStoreRef.current })
+      return null
+    }
+    const result = attachPhoto(stateRef.current, id, saved.id)
     if (!result.item) {
       // 挂载失败就别把照片留在仓库里，否则用户会看到一张谁都不引用的图片。
       await deleteImage(saved.id, { store: imageStoreRef.current })
       applyResult(result)
       return null
     }
-    setState(result.state)
+    if (commit(result.state) && orphanedPhoto(existing, result.state)) {
+      await deleteImage(existing.photoId, { store: imageStoreRef.current })
+    }
     return saved.id
-  }, [applyResult, state])
+  }, [applyResult, commit, stateRef])
 
   const removePhoto = useCallback(async (id) => {
-    const existing = findPersonalItem(state, id)
-    const result = attachPhoto(state, id, null)
+    const existing = findPersonalItem(stateRef.current, id)
+    const result = attachPhoto(stateRef.current, id, null)
     if (!result.item) {
       applyResult(result)
       return false
     }
-    setState(result.state)
-    if (existing?.photoId) await deleteImage(existing.photoId, { store: imageStoreRef.current })
+    if (commit(result.state) && orphanedPhoto(existing, result.state)) {
+      await deleteImage(existing.photoId, { store: imageStoreRef.current })
+    }
     return true
-  }, [applyResult, state])
+  }, [applyResult, commit, stateRef])
 
   /** 取单品照片的 dataURL（组件 <img src> 用）。没有照片返回 null。 */
   const photoDataUrl = useCallback(async (item) => {
-    const photoId = typeof item === 'string' ? findPersonalItem(state, item)?.photoId : item?.photoId
+    const photoId = typeof item === 'string' ? findPersonalItem(stateRef.current, item)?.photoId : item?.photoId
     if (!photoId) return null
     return getImageDataUrl(photoId, { store: imageStoreRef.current })
-  }, [state])
+  }, [stateRef])
 
   const clear = useCallback(() => {
-    setState(clearWardrobe())
+    commit(clearWardrobe())
     setWarnings([])
-  }, [])
+  }, [commit, setWarnings])
 
   const replaceAll = useCallback((next) => {
     const { state: clean, warnings: notes } = decodeWardrobe(next)
-    setState(clean)
+    commit(clean)
     setWarnings(notes)
-  }, [])
+  }, [commit, setWarnings])
 
-  const dismissWarnings = useCallback(() => setWarnings([]), [])
+  const dismissWarnings = useCallback(() => setWarnings([]), [setWarnings])
 
   const items = state.items
   const summary = useMemo(() => summarizeWardrobe(state), [state])
@@ -229,13 +206,13 @@ export function useWardrobe(options = {}) {
     // 照片
     savePhoto, removePhoto, photoDataUrl,
     // 维护
-    clear, replaceAll, dismissWarnings,
+    clear, replaceAll, reload, dismissWarnings,
     // 常量导出给 UI 复用
     storageKey: WARDROBE_KEY,
     empty: emptyWardrobe,
   }), [
     state, items, summary, warnings, persistence, byId, query,
     create, update, remove, setStatus, wear, wearMany,
-    savePhoto, removePhoto, photoDataUrl, clear, replaceAll, dismissWarnings,
+    savePhoto, removePhoto, photoDataUrl, clear, replaceAll, reload, dismissWarnings,
   ])
 }

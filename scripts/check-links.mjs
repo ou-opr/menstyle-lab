@@ -3,6 +3,7 @@ import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { SOURCES } from '../src/data/sources.js'
 import { LINK_STATUS } from '../src/data/link-status.generated.js'
+import { classifyLink } from './link-status.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const args = Object.fromEntries(process.argv.slice(2).map((arg) => {
@@ -35,14 +36,6 @@ const selected = SOURCES.filter((source) => !args.platform || source.platform ==
 const results = { ...LINK_STATUS }
 let cursor = 0
 
-const classify = (status, finalUrl = '') => {
-  if (/\/(login|signin|passport)([/?#]|$)/i.test(finalUrl)) return 'restricted'
-  if (status >= 200 && status < 400) return 'verified'
-  if (status === 404 || status === 410) return 'invalid'
-  if ([401, 403, 429, 451].includes(status)) return 'restricted'
-  return 'error'
-}
-
 // 重试是必需的，不是优化：这个脚本的输出会被写进受版本控制的
 // src/data/link-status.generated.js。一次瞬时网络抖动如果没有重试，
 // 就会把一个活链接永久标记成「检测异常」，并随提交固化下来。
@@ -67,8 +60,9 @@ async function fetchWithRetry(source) {
         },
       })
       await response.body?.cancel()
-      const status = classify(response.status, response.url)
-      const result = { status, httpStatus: response.status, checkedAt: new Date().toISOString(), finalUrl: response.url }
+      const status = classifyLink(response.status, response.url)
+      // 重定向地址仅用于判断登录页。不要把查询参数、登录回跳链接再打包一份到首屏。
+      const result = { status, httpStatus: response.status, checkedAt: new Date().toISOString() }
       if (!isTransient(result) || attempt === attempts) return result
       last = result
     } catch (error) {

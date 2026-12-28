@@ -7,6 +7,7 @@
 // 为什么需要它：App 里若直接 import 四个模块并各自拼参数，注入细节（契约对象 vs 后端、
 // appVersion、共享 preferences）会散落在 JSX 中，任何一处写错都会静默降级。
 
+import { version as APP_VERSION } from '../../package.json'
 import { WardrobeManager } from './WardrobeManager'
 import { PreferencePanel } from './PreferencePanel'
 import { SmartReplace } from './SmartReplace'
@@ -22,8 +23,7 @@ import {
 } from '../data/imageStore.js'
 import '../styles/phase-one.css'
 
-/** 与 package.json 的 version 对齐（备份包 app.version 用；本文件不读 package.json 以免引入构建期依赖）。 */
-export const APP_VERSION = '0.1.0'
+export { APP_VERSION }
 
 /**
  * 契约 §3 的照片仓库接口对象：把模块级函数绑定到**同一个**后端实例。
@@ -37,7 +37,7 @@ export const APP_VERSION = '0.1.0'
 export function createImageStore(store = getDefaultStore()) {
   return {
     backend: store,
-    exportImages: (ids) => exportImages(ids, { store }),
+    exportImages: (ids, { onSkip } = {}) => exportImages(ids, { store, onSkip }),
     importImages: (records) => importImages(records, { store }),
     getImageBlob: (id) => getImageBlob(id, { store }),
     deleteImage: (id) => deleteImage(id, { store }),

@@ -2,7 +2,7 @@
 // 契约见 docs/CONTRACT.md 2.6：localStorage 不可用（隐私模式 / 沙箱 / 无 window）
 // 或数据损坏时，静默回退到 initialValue，绝不抛异常、绝不阻断渲染。
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 // 直接访问 window.localStorage 本身就可能抛（沙箱 / 无 window），所以每次读写都在 try 里取。
 // 不缓存 storage 对象：Safari 隐私模式下 localStorage 存在但 setItem 会抛，
@@ -85,7 +85,7 @@ function backupCorrupt(key) {
  * @param {string} key 完整 key（约定 'stylelab:' 前缀）
  * @param {unknown} initialValue localStorage 不可用或数据非法时的回退值
  * @param {{serialize?:(v:unknown)=>string, deserialize?:(s:string)=>unknown, validate?:(v:unknown)=>boolean}} [options]
- * @returns {[unknown, (next:unknown|((prev:unknown)=>unknown))=>void]} 与 useState 一致的 [value, setValue]
+ * @returns {[unknown, (next:unknown|((prev:unknown)=>unknown))=>void, () => void]} [value, setValue, reload]
  */
 export function usePersistentState(key, initialValue, options) {
   const { serialize = JSON.stringify, deserialize = JSON.parse, validate } = options || {}
@@ -106,7 +106,7 @@ export function usePersistentState(key, initialValue, options) {
   // options 通常是内联字面量，每次渲染都是新对象；用 ref 取当次最新值，
   // 避免它成为 effect 依赖导致每次都重写 localStorage。
   const ioRef = useRef({ serialize, validate })
-  ioRef.current = { serialize, validate }
+  ioRef.current = { serialize, validate, deserialize, initialValue }
 
   // 首帧把可疑原值另存一份（之后无论怎么写都不会丢原件）。
   const corruptRef = useRef(initialRef.current.corrupt)
@@ -131,6 +131,7 @@ export function usePersistentState(key, initialValue, options) {
 
   useEffect(() => {
     if (!dirtyRef.current) return
+    dirtyRef.current = false
     const { serialize: ser, validate: val } = ioRef.current
     if (typeof val === 'function') {
       try {
@@ -151,5 +152,12 @@ export function usePersistentState(key, initialValue, options) {
     }
   }, [key, value])
 
-  return [value, trackedSetRef.current]
+  const reload = useCallback(() => {
+    const options = ioRef.current
+    const result = readValue(key, options.initialValue, options.deserialize, options.validate)
+    dirtyRef.current = false
+    setValue(result.value)
+  }, [key])
+
+  return [value, trackedSetRef.current, reload]
 }

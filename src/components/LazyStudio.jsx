@@ -52,7 +52,7 @@ class StageBoundary extends React.Component {
 // 进入视口才挂载（省首屏），离开视口要暂停渲染（省电）。
 // 这两种语义都需要持续观察，所以 observer 不再在首次相交后 disconnect：
 // 修复前它只负责「首次挂载」，滚出视口后画布仍在全速空转。
-export function LazyStudio({ outfit, autoRotate, profile }) {
+export function LazyStudio({ outfit, autoRotate, profile, view, fitPreview }) {
   const host = useRef(null)
   const [ready, setReady] = useState(false)
   const [active, setActive] = useState(false)
@@ -96,7 +96,7 @@ export function LazyStudio({ outfit, autoRotate, profile }) {
       {ready ? (
         <StageBoundary outfit={outfit}>
           <Suspense fallback={<OutfitFallback outfit={outfit} title="正在准备 3D 试衣间" detail="先展示搭配内容，模型将在进入视野时加载。" />}>
-            <Studio outfit={outfit} autoRotate={autoRotate} profile={profile} active={active} />
+            <Studio fitPreview={fitPreview} view={view} outfit={outfit} autoRotate={autoRotate} profile={profile} active={active} />
           </Suspense>
         </StageBoundary>
       ) : (

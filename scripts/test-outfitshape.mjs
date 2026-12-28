@@ -6,6 +6,8 @@
 //   - 删掉个人单品后，日历与收藏里的 id 会变成孤儿（UI 会显示原始 UUID）。
 //     pruneCalendarRef / pruneLooksRef 负责清掉它们。
 import assert from 'node:assert/strict'
+import { CATEGORIES, PERSONAL_MESHES, PRESETS, personalMesh, setWardrobeItems, byId, TOPS } from '../src/data/catalog.js'
+import { isValidLookList } from '../src/data/looks.js'
 import {
   NO_OUTER,
   SLOTS,
@@ -19,6 +21,7 @@ import {
   pruneCalendarRef,
   pruneLooksRef,
   stripIdFromOutfit,
+  wearableOutfit,
 } from '../src/data/references.js'
 
 let passed = 0
@@ -167,10 +170,37 @@ ok('pruneLooksRef 清掉收藏里的失效引用', () => {
   ]
   const pruned = pruneLooksRef(looks, 'u-9')
   assert.equal(pruned.changed, 1)
-  assert.equal(pruned.looks[0].outfit.top, null)
+  assert.equal(pruned.looks[0].outfit.top, PRESETS[0].outfit.top)
+  assert.ok(isValidLookList(pruned.looks), '删单品后收藏仍可读取和回填')
   assert.equal(pruned.looks[0].name, '造型 1', '其它字段应保留')
   assert.equal(pruned.looks[1].outfit.top, 't-white')
   assert.equal(looks[0].outfit.top, 'u-9', '不修改入参')
+})
+
+ok('重置衣橱或改分类后，只替换当前试穿的失效槽位', () => {
+  const look = { ...FULL, top: 'u-t', accs: ['u-a', 'a-watch'] }
+  const restored = wearableOutfit(look, [{ id: 'u-t', category: 'bottoms' }])
+  assert.equal(restored.top, PRESETS[0].outfit.top)
+  assert.equal(restored.outer, FULL.outer)
+  assert.deepEqual(restored.accs, ['a-watch'])
+  assert.equal(wearableOutfit(look, [{ id: 'u-t', category: 'tops' }]).top, 'u-t')
+})
+
+ok('五类个人单品只能选择同类目录已有网格，旧存档缺失款式也能试穿', () => {
+  for (const [category, slot] of Object.entries({ tops: 'top', outers: 'outer', bottoms: 'bottom', shoes: 'shoes', accs: 'acc' })) {
+    const meshes = new Set(CATEGORIES[slot].map((item) => item.mesh).filter((mesh) => mesh !== 'none'))
+    assert.deepEqual(new Set(Object.keys(PERSONAL_MESHES[category])), meshes)
+    for (const mesh of meshes) assert.equal(personalMesh({ category, mesh }), mesh)
+    assert.ok(meshes.has(personalMesh({ category, mesh: 'unknown' })))
+  }
+  const old = { id: 'u-legacy', category: 'tops', mesh: '' }
+  try {
+    setWardrobeItems([old])
+    assert.equal(byId(TOPS, old.id).mesh, 'tee')
+    assert.equal(old.mesh, '')
+  } finally {
+    setWardrobeItems([])
+  }
 })
 
 ok('pruneLooksRef 对非数组返回原值', () => {

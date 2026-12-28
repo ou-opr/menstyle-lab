@@ -140,13 +140,29 @@ export const ACCS = [
 // 个人衣橱单品（id 以 u- 开头）不在系统目录里，但衣柜条、3D 试衣间、建议引擎都要按 id
 // 取到它的 name / hex / mesh / formality。与其让七八个调用点各自判断 id 从哪来，这里挂一层
 // 运行时叠加：先查系统目录，查不到再查衣橱。App 在每次渲染前同步登记，保证同一帧就能查到。
+// 个人单品沿用目录已有的网格和自选色。每类第一项也是没有记录 mesh 的旧衣橱的默认款式。
+export const PERSONAL_MESHES = {
+  tops: { tee: '短袖 T 恤', 'longsleeve-tee': '长袖 T 恤', 'tee-stripe': '条纹 T 恤', polo: 'Polo 衫', shirt: '衬衫', hoodie: '连帽卫衣', sweatshirt: '圆领卫衣', sweater: '毛衣' },
+  outers: { overshirt: '衬衫夹克', harrington: '哈灵顿夹克', bomber: '飞行夹克', puffer: '羽绒服', blazer: '西装', trench: '风衣', coat: '大衣' },
+  bottoms: { 'pants-twill': '直筒长裤', 'pants-denim': '牛仔裤', 'pants-cargo': '迷彩工装裤', joggers: '束脚裤', shorts: '短裤' },
+  shoes: { sneaker: '休闲鞋', canvas: '帆布鞋', runner: '跑鞋', loafer: '乐福鞋', chelsea: '切尔西靴', boot: '工装靴', derby: '德比鞋' },
+  accs: { watch: '腕表', necklace: '项链', cap: '棒球帽', beanie: '针织帽', glasses: '眼镜', sunglasses: '太阳镜', bag: '斜挎包', tote: '托特包', belt: '腰带', ring: '戒指', scarf: '围巾', socks: '长袜' },
+}
+
+export function personalMesh({ category, mesh }) {
+  const options = PERSONAL_MESHES[category]
+  if (!options) return ''
+  return Object.hasOwn(options, mesh) ? mesh : Object.keys(options)[0]
+}
+
 let wardrobeIndex = new Map()
 
 /** 由 App 调用；传非数组或空数组即清空叠加。 */
 export function setWardrobeItems(items) {
   const list = Array.isArray(items) ? items : []
   wardrobeIndex = new Map(
-    list.filter((i) => i && typeof i.id === 'string').map((i) => [i.id, i]),
+    list.filter((item) => item && typeof item.id === 'string').map((item) =>
+      [item.id, { ...item, mesh: personalMesh(item) }]),
   )
 }
 

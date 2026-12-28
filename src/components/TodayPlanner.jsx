@@ -6,7 +6,8 @@
 //   2) 推荐与「记录」分开：推荐卡上的「试穿」只改 3D 造型，「记录今天穿了」才写日历。
 //      用户试了五套最后只穿一套，日历里不该出现五条。
 
-import { useMemo, useState } from 'react'
+import { PhotoGuide } from './Lookbook'
+import { useEffect, useMemo, useState } from 'react'
 import {
   COMMUTE_LABELS,
   CONDITION_LABELS,
@@ -54,6 +55,8 @@ export function TodayPlanner({ daily, wardrobe, preferences, outfit, onTry, onRe
   const [cityDraft, setCityDraft] = useState(() => daily.state.city || '')
   const [feedback, setFeedback] = useState('')
 
+  useEffect(() => { setCityDraft(daily.state.city || '') }, [daily.state.city])
+
   const plan = useMemo(() => {
     try {
       return planToday({
@@ -70,17 +73,18 @@ export function TodayPlanner({ daily, wardrobe, preferences, outfit, onTry, onRe
 
   const busy = daily.weather.status === 'loading'
 
-  const submitCity = async () => {
-    const result = await daily.lookupCity(cityDraft)
-    setFeedback(result.message)
+  const submitCity = () => {
+    setFeedback('')
+    daily.lookupCity(cityDraft)
   }
-  const useLocation = async () => {
-    const result = await daily.lookupLocation()
-    setFeedback(result.message)
+  const useLocation = () => {
+    setFeedback('')
+    daily.lookupLocation()
   }
 
   const record = (target, name) => {
     const result = onRecord(target, { occasion: daily.state.occasion, weather: { temp: daily.state.temp, condition: daily.state.condition } })
+    if (result?.persisted === false) return setFeedback(result.message)
     setFeedback(result && result.ok ? `已记入穿搭日历：${name}` : `记录失败：${(result && result.message) || '未知原因'}`)
   }
 
@@ -98,7 +102,7 @@ export function TodayPlanner({ daily, wardrobe, preferences, outfit, onTry, onRe
             value={cityDraft}
             placeholder="例如：上海"
             onChange={(event) => setCityDraft(event.target.value)}
-            onBlur={() => daily.update({ city: cityDraft })}
+            onBlur={() => { if (cityDraft !== daily.state.city) daily.update({ city: cityDraft }) }}
           />
           <button type="button" className="td-btn" onClick={submitCity} disabled={busy}>
             {busy ? '查询中…' : '联网更新'}
@@ -180,6 +184,7 @@ export function TodayPlanner({ daily, wardrobe, preferences, outfit, onTry, onRe
                 <span className="td-score" title="今日综合分 = 天气适配 55% + 个人偏好 45%">{item.dayScore} 分</span>
               </div>
 
+              <PhotoGuide id={item.id} compact outfit={item.outfit} onTry={onTry} />
               <div className="td-meta">
                 <span>天气适配 {Math.round(item.weatherScore)}</span>
                 <span>保暖总和 {item.totalWarmth}</span>

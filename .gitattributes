@@ -8,3 +8,7 @@
 # Windows 批处理文件保持 CRLF（Git for Windows 的 cmd 对 LF 兼容性差）
 *.cmd             text eol=crlf
 *.bat             text eol=crlf
+*.bin binary
+*.ico binary
+*.nsi text eol=crlf
+*.ps1 text eol=crlf
